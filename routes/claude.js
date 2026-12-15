@@ -193,7 +193,7 @@ async function deskReady(req, res, next) {
   }
 }
 
-// POST /api/claude/desk/checkins {emp_id, kind, title, message, checkin_date?, notify? (default true: also a notification), payload?}
+// POST /api/claude/desk/checkins {emp_id, kind, title, message, checkin_date?, notify? (default true on create: also a notification; true on update: notify again), payload?}
 // One open check-in per employee, day and kind: a second one updates the first.
 router.post('/desk/checkins', deskReady, async (req, res) => {
   try {
@@ -231,7 +231,8 @@ router.post('/desk/checkins', deskReady, async (req, res) => {
       )).rows[0];
     }
     // The same words also stay in the employee's notifications, to read again after the popup.
-    if (!existing.rows.length && b.notify !== false) {
+    // notify:true on an update re-sends the new words as a fresh notification
+    if ((!existing.rows.length && b.notify !== false) || (existing.rows.length && b.notify === true)) {
       await createNotif(empId, 'claude_desk', `🤖 Claude: ${title}`, message, null);
     }
     res.json({ success: true, updated: !!existing.rows.length, checkin: row });

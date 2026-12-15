@@ -71,12 +71,17 @@ const ONTIME = '10:20:59';
 async function weekPoints(org) {
   const r = await db.query(
     `WITH wk AS (SELECT (date_trunc('week', (NOW() AT TIME ZONE 'Asia/Kolkata')))::date AS d0),
-     emp AS (SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist WHERE status='Active'),
+     emp AS (SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist
+               WHERE status='Active' AND emp_id NOT IN ('PTP-0001','PTP-0002') AND emp_id NOT ILIKE 'ZZ%'),
      upd AS (SELECT h.updated_by_id AS emp_id, COUNT(*)::int AS n
                FROM task_history h, wk WHERE (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0 GROUP BY 1),
-     done AS (SELECT t.assigned_to_id AS emp_id, COUNT(*)::int AS n,
-                     COUNT(*) FILTER (WHERE t.due_date IS NULL OR t.completion_date <= t.due_date)::int AS on_time
-               FROM tasks t, wk WHERE t.status='Completed' AND t.completion_date >= wk.d0 AND t.active_flag=true GROUP BY 1),
+     -- only tasks the assignee completed themselves (bulk completions by admin/Claude don't count)
+     done AS (SELECT t.assigned_to_id AS emp_id, COUNT(DISTINCT t.task_id)::int AS n,
+                     COUNT(DISTINCT t.task_id) FILTER (WHERE t.due_date IS NULL OR t.completion_date <= t.due_date)::int AS on_time
+               FROM tasks t JOIN task_history h ON h.task_id = t.task_id AND h.new_status = 'Completed'
+                    AND h.updated_by_id = t.assigned_to_id, wk
+              WHERE t.status='Completed' AND t.active_flag=true
+                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0 GROUP BY 1),
      att AS (SELECT a.emp_id, COUNT(*) FILTER (WHERE a.first_in IS NOT NULL AND a.first_in::time <= $1::time)::int AS on_time_days,
                     COUNT(*)::int AS days
                FROM daily_attendance a, wk WHERE a.date::date >= wk.d0 GROUP BY 1)
