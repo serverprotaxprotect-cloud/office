@@ -6,6 +6,7 @@ const express = require('express');
 const db = require('../db');
 const claudeAuth = require('../middleware/claudeAuth');
 const tasksRouter = require('./tasks');
+const desk = require('../services/claudeDeskService');
 
 const router = express.Router();
 router.use(claudeAuth);
@@ -179,6 +180,163 @@ router.get('/tasks/:id', async (req, res) => {
     res.json({ success: true, task: t.rows[0], history: h.rows });
   } catch (err) {
     console.error('claude task:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ── Claude Desk (check-ins, reports, instructions; see services/claudeDeskService.js) ──
+async function deskReady(req, res, next) {
+  try { await desk.ensureTables(); next(); } catch (err) {
+    console.error('claude desk tables:', err.message);
+    res.status(503).json({ success: false, message: 'Claude Desk tables missing: ' + err.message });
+  }
+}
+
+// POST /api/claude/desk/checkins {emp_id, kind, title, message, checkin_date?}
+// One open check-in per employee, day and kind: a second one updates the first.
+router.post('/desk/checkins', deskReady, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const empId = desk.clean(b.emp_id, 50);
+    const title = desk.clean(b.title, 200);
+    const message = desk.clean(b.message, 4000);
+    const kind = desk.KINDS.includes(b.kind) ? b.kind : 'other';
+    const date = isDate(b.checkin_date) ? b.checkin_date : todayIST();
+    if (!empId || !title || !message) return res.status(400).json({ success: false, message: 'emp_id, title and message required' });
+    const emp = await db.query(`SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist WHERE emp_id=$1`, [empId]);
+    if (!emp.rows.length) return res.status(404).json({ success: false, message: 'Employee not found' });
+    const org = req.user.organization_id;
+    const existing = await db.query(
+      `SELECT id FROM claude_checkins WHERE organization_id=$1 AND emp_id=$2 AND checkin_date=$3::date AND kind=$4 AND status='open' LIMIT 1`,
+      [org, empId, date, kind]
+    );
+    let row;
+    if (existing.rows.length) {
+      row = (await db.query(
+        `UPDATE claude_checkins SET title=$1, message=$2, updated_at=NOW() WHERE id=$3 RETURNING *`,
+        [title, message, existing.rows[0].id]
+      )).rows[0];
+    } else {
+      row = (await db.query(
+        `INSERT INTO claude_checkins (organization_id, emp_id, employee_name, checkin_date, kind, title, message)
+         VALUES ($1,$2,$3,$4::date,$5,$6,$7) RETURNING *`,
+        [org, empId, emp.rows[0].name, date, kind, title, message]
+      )).rows[0];
+    }
+    res.json({ success: true, updated: !!existing.rows.length, checkin: row });
+  } catch (err) {
+    console.error('claude desk checkin:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// GET /api/claude/desk/checkins ?status=open|answered|reviewed|closed|all (default answered)  since=YYYY-MM-DD  emp_id
+router.get('/desk/checkins', deskReady, async (req, res) => {
+  try {
+    const params = [req.user.organization_id];
+    const conds = ['organization_id=$1'];
+    const status = String(req.query.status || 'answered');
+    if (status !== 'all') { params.push(status); conds.push(`status=$${params.length}`); }
+    if (isDate(req.query.since)) { params.push(req.query.since); conds.push(`checkin_date >= $${params.length}::date`); }
+    if (req.query.emp_id) { params.push(String(req.query.emp_id)); conds.push(`emp_id=$${params.length}`); }
+    const r = await db.query(
+      `SELECT *, to_char(checkin_date,'YYYY-MM-DD') AS checkin_day FROM claude_checkins
+        WHERE ${conds.join(' AND ')} ORDER BY checkin_date DESC, id DESC LIMIT 500`,
+      params
+    );
+    res.json({ success: true, checkins: r.rows });
+  } catch (err) {
+    console.error('claude desk list:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// PUT /api/claude/desk/checkins/:id {verdict: genuine|not_genuine|follow_up, claude_note, status?: reviewed|closed|open}
+router.put('/desk/checkins/:id', deskReady, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const verdict = desk.VERDICTS.includes(b.verdict) ? b.verdict : null;
+    const status = desk.STATUSES.includes(b.status) ? b.status : (verdict ? 'reviewed' : null);
+    const r = await db.query(
+      `UPDATE claude_checkins SET verdict=COALESCE($1,verdict), claude_note=COALESCE($2,claude_note),
+              status=COALESCE($3,status), reviewed_at=CASE WHEN $1::text IS NULL THEN reviewed_at ELSE NOW() END,
+              updated_at=NOW()
+        WHERE id=$4 AND organization_id=$5 RETURNING *`,
+      [verdict, b.claude_note === undefined ? null : desk.clean(b.claude_note, 3000), status, req.params.id, req.user.organization_id]
+    );
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Check-in not found' });
+    res.json({ success: true, checkin: r.rows[0] });
+  } catch (err) {
+    console.error('claude desk review:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// POST /api/claude/desk/reports {report_date?, title, body}
+router.post('/desk/reports', deskReady, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const title = desk.clean(b.title, 200);
+    const body = desk.clean(b.body, 60000);
+    if (!title || !body) return res.status(400).json({ success: false, message: 'title and body required' });
+    const r = await db.query(
+      `INSERT INTO claude_reports (organization_id, report_date, title, body) VALUES ($1,$2::date,$3,$4) RETURNING *`,
+      [req.user.organization_id, isDate(b.report_date) ? b.report_date : todayIST(), title, body]
+    );
+    res.json({ success: true, report: r.rows[0] });
+  } catch (err) {
+    console.error('claude desk report:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// GET /api/claude/desk/instructions ?unanswered=1
+router.get('/desk/instructions', deskReady, async (req, res) => {
+  try {
+    const only = req.query.unanswered === '1' ? 'AND replied_at IS NULL' : '';
+    const r = await db.query(
+      `SELECT * FROM claude_instructions WHERE organization_id=$1 ${only} ORDER BY created_at DESC LIMIT 100`,
+      [req.user.organization_id]
+    );
+    res.json({ success: true, instructions: r.rows });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// PUT /api/claude/desk/instructions/:id {claude_reply}
+router.put('/desk/instructions/:id', deskReady, async (req, res) => {
+  try {
+    const reply = desk.clean(req.body?.claude_reply, 4000);
+    if (!reply) return res.status(400).json({ success: false, message: 'claude_reply required' });
+    const r = await db.query(
+      `UPDATE claude_instructions SET claude_reply=$1, replied_at=NOW() WHERE id=$2 AND organization_id=$3 RETURNING *`,
+      [reply, req.params.id, req.user.organization_id]
+    );
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Instruction not found' });
+    res.json({ success: true, instruction: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// GET / PUT /api/claude/desk/settings {report_viewers: "PTP-0002,..."} (employees who may see the report)
+router.get('/desk/settings', deskReady, async (req, res) => {
+  const r = await db.query(`SELECT * FROM claude_desk_settings WHERE organization_id=$1`, [req.user.organization_id]);
+  res.json({ success: true, settings: r.rows[0] || { report_viewers: '' } });
+});
+router.put('/desk/settings', deskReady, async (req, res) => {
+  try {
+    const viewers = desk.clean(req.body?.report_viewers, 1000);
+    const r = await db.query(
+      `INSERT INTO claude_desk_settings (organization_id, report_viewers, updated_at) VALUES ($1,$2,NOW())
+       ON CONFLICT (organization_id) DO UPDATE SET report_viewers=EXCLUDED.report_viewers, updated_at=NOW()
+       RETURNING *`,
+      [req.user.organization_id, viewers]
+    );
+    res.json({ success: true, settings: r.rows[0] });
+  } catch (err) {
+    console.error('claude desk settings:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
