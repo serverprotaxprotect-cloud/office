@@ -81,10 +81,13 @@ function ensureTables() {
         `SELECT COUNT(*)::int AS n FROM information_schema.tables
           WHERE table_name IN ('claude_checkins','claude_reports','claude_instructions','claude_desk_settings')`
       ));
-      if (exists.rows[0].n === 4) return;
-      for (const sql of STATEMENTS) {
-        await db.runWithTenant({ bypassTenant: true }, () => db.query(sql));
+      if (exists.rows[0].n !== 4) {
+        for (const sql of STATEMENTS) {
+          await db.runWithTenant({ bypassTenant: true }, () => db.query(sql));
+        }
       }
+      // Additive: extra data for a check-in (quick-reply chips, the Daily Wrap task list, praise).
+      await db.runWithTenant({ bypassTenant: true }, () => db.query(`ALTER TABLE claude_checkins ADD COLUMN IF NOT EXISTS payload JSONB`));
     })().catch((err) => {
       ready = null;
       throw err;
@@ -93,7 +96,7 @@ function ensureTables() {
   return ready;
 }
 
-const KINDS = ['late_arrival', 'absent', 'task_update', 'no_task', 'remark', 'overdue', 'other'];
+const KINDS = ['late_arrival', 'absent', 'task_update', 'no_task', 'remark', 'overdue', 'praise', 'wrap', 'other'];
 const VERDICTS = ['pending', 'genuine', 'not_genuine', 'follow_up'];
 const STATUSES = ['open', 'answered', 'reviewed', 'closed'];
 

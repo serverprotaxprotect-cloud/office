@@ -193,7 +193,7 @@ async function deskReady(req, res, next) {
   }
 }
 
-// POST /api/claude/desk/checkins {emp_id, kind, title, message, checkin_date?, notify? (default true: also a notification)}
+// POST /api/claude/desk/checkins {emp_id, kind, title, message, checkin_date?, notify? (default true: also a notification), payload?}
 // One open check-in per employee, day and kind: a second one updates the first.
 router.post('/desk/checkins', deskReady, async (req, res) => {
   try {
@@ -203,6 +203,12 @@ router.post('/desk/checkins', deskReady, async (req, res) => {
     const message = desk.clean(b.message, 4000);
     const kind = desk.KINDS.includes(b.kind) ? b.kind : 'other';
     const date = isDate(b.checkin_date) ? b.checkin_date : todayIST();
+    // payload (optional): {chips:[...]} quick replies, {tasks:[...], bulk:[...]} Daily Wrap, {confetti:true} praise
+    let payload = null;
+    if (b.payload && typeof b.payload === 'object') {
+      payload = JSON.stringify(b.payload);
+      if (payload.length > 60000) return res.status(400).json({ success: false, message: 'payload too large' });
+    }
     if (!empId || !title || !message) return res.status(400).json({ success: false, message: 'emp_id, title and message required' });
     const emp = await db.query(`SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist WHERE emp_id=$1`, [empId]);
     if (!emp.rows.length) return res.status(404).json({ success: false, message: 'Employee not found' });
@@ -214,14 +220,14 @@ router.post('/desk/checkins', deskReady, async (req, res) => {
     let row;
     if (existing.rows.length) {
       row = (await db.query(
-        `UPDATE claude_checkins SET title=$1, message=$2, updated_at=NOW() WHERE id=$3 RETURNING *`,
-        [title, message, existing.rows[0].id]
+        `UPDATE claude_checkins SET title=$1, message=$2, payload=COALESCE($4::jsonb, payload), updated_at=NOW() WHERE id=$3 RETURNING *`,
+        [title, message, existing.rows[0].id, payload]
       )).rows[0];
     } else {
       row = (await db.query(
-        `INSERT INTO claude_checkins (organization_id, emp_id, employee_name, checkin_date, kind, title, message)
-         VALUES ($1,$2,$3,$4::date,$5,$6,$7) RETURNING *`,
-        [org, empId, emp.rows[0].name, date, kind, title, message]
+        `INSERT INTO claude_checkins (organization_id, emp_id, employee_name, checkin_date, kind, title, message, payload)
+         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8::jsonb) RETURNING *`,
+        [org, empId, emp.rows[0].name, date, kind, title, message, payload]
       )).rows[0];
     }
     // The same words also stay in the employee's notifications, to read again after the popup.
