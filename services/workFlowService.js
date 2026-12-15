@@ -306,7 +306,7 @@ async function decorateTasks(rows) {
   try {
     await ensureTables();
     const ids = rows.map((t) => t.task_id);
-    const [jobs, parents] = await Promise.all([
+    const [jobs, parents, current] = await Promise.all([
       db.query(
         `SELECT l.parent_task_id, COUNT(*)::int AS total,
                 COUNT(*) FILTER (WHERE t.status IN ('Completed','Cancelled'))::int AS done
@@ -314,15 +314,26 @@ async function decorateTasks(rows) {
           WHERE l.parent_task_id = ANY($1)
           GROUP BY l.parent_task_id`, [ids]),
       db.query(
-        `SELECT child_task_id, parent_task_id, stage_name FROM task_stage_links WHERE child_task_id = ANY($1)`, [ids]),
+        `SELECT l.child_task_id, l.parent_task_id, l.stage_name, p.work_name AS parent_work_name
+           FROM task_stage_links l LEFT JOIN tasks p ON p.task_id = l.parent_task_id
+          WHERE l.child_task_id = ANY($1)`, [ids]),
+      // The stage now in hand: the first open stage of each job.
+      db.query(
+        `SELECT DISTINCT ON (l.parent_task_id) l.parent_task_id, l.stage_name, t.assigned_to_name
+           FROM task_stage_links l JOIN tasks t ON t.task_id = l.child_task_id AND t.active_flag = true
+          WHERE l.parent_task_id = ANY($1) AND t.status NOT IN ('Completed','Cancelled')
+          ORDER BY l.parent_task_id, l.is_extra, l.seq, l.id`, [ids]),
     ]);
     const jm = new Map(jobs.rows.map((r) => [r.parent_task_id, r]));
     const pm = new Map(parents.rows.map((r) => [r.child_task_id, r]));
+    const cm = new Map(current.rows.map((r) => [r.parent_task_id, r]));
     for (const t of rows) {
       const j = jm.get(t.task_id);
       if (j) { t.job_total = j.total; t.job_done = j.done; }
+      const c = cm.get(t.task_id);
+      if (c) { t.current_stage = c.stage_name; t.current_stage_with = c.assigned_to_name; }
       const p = pm.get(t.task_id);
-      if (p) { t.parent_task_id = p.parent_task_id; t.stage_name = p.stage_name; }
+      if (p) { t.parent_task_id = p.parent_task_id; t.stage_name = p.stage_name; t.parent_work_name = p.parent_work_name; }
     }
   } catch (err) {
     console.error('[work flow] decorate:', err.message);
