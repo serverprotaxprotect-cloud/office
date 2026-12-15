@@ -321,6 +321,25 @@
     return lastStats;
   }
 
+  // Owner / manager: a small race chip (no own score) that opens the top 5.
+  function renderViewerFun(st) {
+    if (!st || document.getElementById('cdFun')) return;
+    const top = st.top || [];
+    const chip = document.createElement('div');
+    chip.id = 'cdFun';
+    chip.title = "This week's Employee of the Week race";
+    chip.innerHTML = top.length ? `🏆 ${esc(String(top[0].name).replace(/^(Mr|Mrs|Miss|Ms)\.?\s*/i, ''))} leads &middot; ${top[0].points} pts` : '🏆 Employee of the Week race';
+    const card = document.createElement('div');
+    card.id = 'cdFunCard';
+    card.innerHTML = `<h4>🏆 Employee of the Week race</h4>
+      <ol>${top.map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('') || '<li>No points yet this week</li>'}</ol>
+      ${st.last_week_star ? `<div style="margin-top:6px">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> (${st.last_week_star.points} pts)</div>` : ''}
+      <div style="margin-top:8px;color:#64748b;font-size:11px">Full leaderboard: Claude Report tab.</div>${TIPS_HTML}`;
+    document.body.appendChild(chip);
+    document.body.appendChild(card);
+    chip.onclick = () => { card.style.display = card.style.display === 'block' ? 'none' : 'block'; };
+  }
+
   function renderFun() {
     const user = GBSession.userFor(scope) || {};
     if (user.user_type !== 'employee' || !lastStats || !lastStats.me) return;
@@ -356,12 +375,13 @@
     </ul><div style="margin-top:6px;color:#64748b;font-size:11px">Points reset every Monday. The Employee of the Week is announced every Saturday evening.</div></div>`;
 
   // ── Employee of the Week flyer: once a day on the office (client management) site ──
-  function showFlyer(st) {
-    if (scope !== 'office' || !st || !st.me || document.getElementById('cdFlyer')) return;
+  // viewer = owner / manager (report viewers): same flyer, but the race only (no own rank).
+  function showFlyer(st, viewer) {
+    if (scope !== 'office' || !st || (!st.me && !viewer) || document.getElementById('cdFlyer')) return;
     const key = 'cdFlyer:' + new Date(Date.now() + 19800000).toISOString().slice(0, 10);
     try { if (localStorage.getItem(key)) return; } catch (e) { /* private mode */ }
     const top = (st.top || []).slice(0, 3);
-    const max = Math.max(1, ...top.map((t) => t.points), st.me.points || 0);
+    const max = Math.max(1, ...top.map((t) => t.points), st.me ? st.me.points || 0 : 0);
     const medals = ['🥇', '🥈', '🥉'];
     const el = document.createElement('div');
     el.id = 'cdFlyer';
@@ -370,12 +390,13 @@
       <div class="trophy">🏆</div>
       <div class="kicker">Gee Bharat presents</div>
       <h2>Employee of the Week</h2>
-      <div class="sub">Who will take the crown this week? It could be you! ✨</div>
+      <div class="sub">${viewer ? "Here is who is leading the race this week 👀" : 'Who will take the crown this week? It could be you! ✨'}</div>
       ${st.last_week_star ? `<div class="last">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> with ${st.last_week_star.points} points</div>` : ''}
       <div class="race">${top.length ? top.map((t, i) => `<div class="r"><span>${medals[i]}</span><span class="n">${esc(t.name)}</span><span class="bar"><i data-w="${Math.round(100 * t.points / max)}"></i></span><b>${t.points}</b></div>`).join('') : '<div style="text-align:center">The race has just begun. Be the first on the board! 🚀</div>'}</div>
-      <div class="me">You: ${st.me.rank ? '#' + st.me.rank + ' &middot; ' : ''}${st.me.points} points 🔥 ${st.update_streak || 0}-day streak</div>
+      ${st.me ? `<div class="me">You: ${st.me.rank ? '#' + st.me.rank + ' &middot; ' : ''}${st.me.points} points 🔥 ${st.update_streak || 0}-day streak</div>` : ''}
+      ${viewer ? '<div class="me">Full leaderboard: Claude Report tab 📊</div>' : ''}
       ${TIPS_HTML}
-      <button class="go">Let's go! 🚀</button>
+      <button class="go">${viewer ? 'Got it 👍' : "Let's go! 🚀"}</button>
     </div>`;
     document.body.appendChild(el);
     const fl = el.querySelector('.fl');
@@ -416,6 +437,10 @@
     let access;
     try { access = await call('/access'); } catch { return; }
     if (!access.can_view_report) return;
+    // Owner / manager are not in the race themselves: show them the race chip and flyer.
+    if (!(lastStats && lastStats.me)) {
+      call('/my/stats').then((st) => { renderViewerFun(st); showFlyer(st, true); }).catch(() => {});
+    }
 
     const sb = document.createElement('div');
     sb.className = 'sb-item';
