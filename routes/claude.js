@@ -7,6 +7,7 @@ const db = require('../db');
 const claudeAuth = require('../middleware/claudeAuth');
 const tasksRouter = require('./tasks');
 const desk = require('../services/claudeDeskService');
+const { createNotif } = require('./notifications');
 
 const router = express.Router();
 router.use(claudeAuth);
@@ -192,7 +193,7 @@ async function deskReady(req, res, next) {
   }
 }
 
-// POST /api/claude/desk/checkins {emp_id, kind, title, message, checkin_date?}
+// POST /api/claude/desk/checkins {emp_id, kind, title, message, checkin_date?, notify? (default true: also a notification)}
 // One open check-in per employee, day and kind: a second one updates the first.
 router.post('/desk/checkins', deskReady, async (req, res) => {
   try {
@@ -222,6 +223,10 @@ router.post('/desk/checkins', deskReady, async (req, res) => {
          VALUES ($1,$2,$3,$4::date,$5,$6,$7) RETURNING *`,
         [org, empId, emp.rows[0].name, date, kind, title, message]
       )).rows[0];
+    }
+    // The same words also stay in the employee's notifications, to read again after the popup.
+    if (!existing.rows.length && b.notify !== false) {
+      await createNotif(empId, 'claude_desk', `🤖 Claude: ${title}`, message, null);
     }
     res.json({ success: true, updated: !!existing.rows.length, checkin: row });
   } catch (err) {
