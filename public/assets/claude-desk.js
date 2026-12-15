@@ -62,8 +62,96 @@
   document.head.appendChild(style);
 
   // ── 1. Employee popup ───────────────────────────────────────
+  // Kinds: praise (confetti + one tap), wrap (Daily Wrap: 1-tap task updates + bulk work progress),
+  // anything else (message + quick-reply chips + a short answer).
+  const funStyle = document.createElement('style');
+  funStyle.textContent = `
+    .cd-box{border-radius:18px}
+    .cd-head{background:linear-gradient(135deg,#6366f1,#ec4899);color:#fff;border-radius:18px 18px 0 0;border-bottom:0}
+    .cd-head h2{color:#fff}.cd-head p{color:#fce7f3}
+    .cd-head .cd-av{background:#fff;color:#6366f1;font-size:22px}
+    .cd-streak{margin-left:auto;background:rgba(255,255,255,.2);border-radius:20px;padding:4px 10px;font-size:12px;font-weight:800;white-space:nowrap}
+    .cd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+    .cd-chip{border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:16px;padding:5px 11px;font-size:12.5px;cursor:pointer}
+    .cd-chip:hover,.cd-chip.on{background:#6366f1;color:#fff;border-color:#6366f1}
+    .cd-item.praise{background:linear-gradient(180deg,#fefce8,#fff)}
+    .cd-btn.fun{background:linear-gradient(135deg,#f59e0b,#ec4899)}
+    .cd-wt{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px}
+    .cd-wt td{border-top:1px solid #f1f5f9;padding:8px 4px;vertical-align:top}
+    .cd-wt .w{font-weight:700;color:#1e293b}.cd-wt .c{color:#64748b;font-size:11.5px}
+    .cd-wt .late{color:#dc2626;font-weight:700}
+    .cd-tap{display:flex;gap:4px;flex-wrap:wrap}
+    .cd-tap button{border:1px solid #e2e8f0;background:#fff;border-radius:14px;padding:4px 9px;font-size:12px;cursor:pointer;white-space:nowrap}
+    .cd-tap button.on{background:#16a34a;color:#fff;border-color:#16a34a}
+    .cd-tap button.on.mid{background:#2563eb;border-color:#2563eb}.cd-tap button.on.wait{background:#d97706;border-color:#d97706}
+    .cd-wt input{width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:6px;padding:5px 7px;font:inherit;font-size:12px;margin-top:5px}
+    .cd-bulk{background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12.5px}
+    .cd-bulk .bar{height:7px;background:#e9d5ff;border-radius:6px;overflow:hidden;margin:6px 0}
+    .cd-bulk .bar span{display:block;height:100%;background:linear-gradient(90deg,#8b5cf6,#ec4899)}
+    .cd-bulk input{width:70px;border:1px solid #c4b5fd;border-radius:6px;padding:4px 6px;font:inherit}
+    .cd-bulk input.note{width:100%;box-sizing:border-box;margin-top:6px}
+    .cd-confetti{position:fixed;top:-12px;width:9px;height:14px;z-index:100001;pointer-events:none;animation:cdfall linear forwards}
+    @keyframes cdfall{to{transform:translateY(105vh) rotate(720deg);opacity:.7}}
+    #cdFun{position:fixed;left:14px;bottom:14px;z-index:9000;background:linear-gradient(135deg,#6366f1,#ec4899);color:#fff;border-radius:22px;padding:7px 13px;font-size:12.5px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(99,102,241,.4);font-family:inherit}
+    #cdFunCard{position:fixed;left:14px;bottom:58px;z-index:9001;width:300px;max-width:calc(100vw - 28px);background:#fff;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.25);padding:14px 16px;font-size:12.5px;display:none}
+    #cdFunCard h4{margin:0 0 8px;font-size:14px}
+    #cdFunCard .b{display:inline-block;background:#fef3c7;border-radius:12px;padding:3px 8px;margin:0 4px 4px 0}
+    #cdFunCard ol{margin:6px 0 0;padding-left:20px}
+  `;
+  document.head.appendChild(funStyle);
+
+  const CHIPS = {
+    late_arrival: ['🚦 Traffic / jam', '🚌 Gaadi / bus late', '🏥 Tabiyat theek nahi', '🏠 Ghar ka zaroori kaam', '📱 App / punch issue', '😴 Aankh der se khuli, sorry!'],
+    absent: ['🤒 Bimar hoon', '🏠 Ghar ka zaroori kaam', '📝 Leave apply ki thi', '🚌 Bahar gaya tha'],
+    overdue: ['📄 Client ke docs nahi aaye', '💸 Client ka payment pending', '🌐 Portal issue', '🔄 Kaam chal raha hai, jaldi khatam', '🙋 Help chahiye'],
+    task_update: ['🔄 Kaam chal raha hai', '📄 Client ka wait', '🌐 Portal issue', '🙋 Help chahiye'],
+    no_task: ['📝 Abhi task bana raha hoon', '🏃 Field / bahar ka kaam tha', '📚 Training / seekh raha tha', '🙋 Kaam nahi mila'],
+    remark: ['✍️ Theek se remark likh deta hoon', '🔄 Kaam chal raha hai'],
+    other: ['👍 Samajh gaya', '🙏 Kal se dhyan rakhunga', '✅ Theek hai'],
+  };
+  const WRAP_BTNS = [['done', '✅ Ho gaya'], ['mid', '🔄 Chal raha'], ['wait', '⏳ Client wait']];
+  const REMARK_HINTS = ['Kaam chalu hai', 'Client se docs ka wait', 'Review mein hai', 'Kal tak ho jayega', 'Payment pending'];
+
   let overlay = null;
-  function renderPopup(list) {
+  let current = [];
+  const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Namaste' : 'Good evening'; };
+  const parsePayload = (c) => { try { return typeof c.payload === 'string' ? JSON.parse(c.payload) : (c.payload || {}); } catch (e) { return {}; } };
+
+  function confetti() {
+    const colors = ['#f59e0b', '#ec4899', '#6366f1', '#10b981', '#ef4444', '#3b82f6'];
+    for (let i = 0; i < 90; i++) {
+      const p = document.createElement('div');
+      p.className = 'cd-confetti';
+      p.style.left = Math.random() * 100 + 'vw';
+      p.style.background = colors[i % colors.length];
+      p.style.animationDuration = (1.8 + Math.random() * 2.2) + 's';
+      p.style.animationDelay = (Math.random() * 0.6) + 's';
+      document.body.appendChild(p);
+      setTimeout(() => p.remove(), 5000);
+    }
+  }
+
+  function wrapHtml(c, pl) {
+    const tasks = pl.tasks || [];
+    const bulk = pl.bulk || [];
+    return `${tasks.length ? `<table class="cd-wt">${tasks.map((t) => `<tr data-task="${esc(t.task_id)}">
+        <td style="width:52%"><div class="w">${esc(t.work_name || '')}</div><div class="c">${esc(t.client || '')} &middot; ${esc(t.task_id)}</div>
+          ${t.due ? `<div class="c ${t.overdue ? 'late' : ''}">Due ${fmtDate(t.due)}${t.overdue ? ' (nikal gayi)' : ''}</div>` : ''}</td>
+        <td><div class="cd-tap">${WRAP_BTNS.map(([k, l]) => `<button type="button" data-wrap="${k}" class="${k}">${l}</button>`).join('')}</div>
+          <input class="rm" maxlength="300" placeholder="Ek line remark (optional)" list="cdRemarkHints"></td></tr>`).join('')}</table>
+        <datalist id="cdRemarkHints">${REMARK_HINTS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}
+      ${bulk.map((g, i) => {
+        const pct = g.total ? Math.round((g.done || 0) * 100 / g.total) : 0;
+        return `<div class="cd-bulk" data-bulk="${i}"><b>${esc(g.label)}</b>: ${g.done || 0}/${g.total} ho gaye${g.overdue ? `, <span style="color:#dc2626">${g.overdue} ki due date nikal gayi</span>` : ''}
+          <div class="bar"><span style="width:${pct}%"></span></div>
+          ${g.line ? `<div style="margin-bottom:6px">${esc(g.line)}</div>` : ''}
+          Aaj kitne aage badhe? <input type="number" min="0" class="n" placeholder="0">
+          <input class="note" maxlength="300" placeholder="Kya hua, kya atka (jaise: 5 ka payment pending)"></div>`;
+      }).join('')}`;
+  }
+
+  function renderPopup(list, stats) {
+    current = list;
     if (!overlay) {
       overlay = document.createElement('div');
       overlay.id = 'cdOverlay';
@@ -76,49 +164,163 @@
       return;
     }
     const user = GBSession.userFor(scope) || {};
+    const name = String(user.formal_name || user.name || '').replace(/^(Mr|Mrs|Miss|Ms)\.?\s+/i, '');
+    const streak = stats && stats.update_streak ? `<div class="cd-streak">🔥 ${stats.update_streak} din streak</div>` : '';
     overlay.innerHTML = `<div class="cd-box" role="dialog" aria-modal="true">
-      <div class="cd-head"><div class="cd-av">C</div><div>
-        <h2>${esc(user.formal_name || user.name || '')}, ek minute baat karni hai</h2>
-        <p>Claude (office assistant) ka message. Har sawal ka jawab likh kar Save karein, phir aap kaam jaari rakh sakte hain.</p>
-      </div></div>
-      ${list.map((c) => `<div class="cd-item" data-id="${esc(c.id)}">
-        <div class="cd-date">${fmtDate(c.checkin_date)}</div>
-        <h3>${esc(c.title)}</h3>
-        <div class="cd-msg">${esc(c.message)}</div>
-        <textarea maxlength="3000" placeholder="Apna reason / jawab yahan likhein..."></textarea>
-        <div class="cd-err"></div>
-        <button class="cd-btn" type="button" data-cd-save="${esc(c.id)}">Save</button>
-      </div>`).join('')}
-      <div class="cd-foot">Aapka jawab Claude padhega aur manager ki report mein jayega. Sach aur saaf likhein.</div>
+      <div class="cd-head"><div class="cd-av">🤖</div><div>
+        <h2>${greet()} ${esc(name)} ji!</h2>
+        <p>Claude ka chhota sa message. Ek tap mein jawab do, phir kaam pe lag jao 🚀</p>
+      </div>${streak}</div>
+      ${list.map((c) => {
+        const pl = parsePayload(c);
+        const kind = c.kind || 'other';
+        if (kind === 'praise') {
+          return `<div class="cd-item praise" data-id="${esc(c.id)}" data-kind="praise">
+            <h3>${esc(c.title)}</h3><div class="cd-msg">${esc(c.message)}</div>
+            <button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}" data-quick="🙏 Thank you!">🙏 Thank you!</button><div class="cd-err"></div></div>`;
+        }
+        if (kind === 'wrap') {
+          return `<div class="cd-item" data-id="${esc(c.id)}" data-kind="wrap">
+            <div class="cd-date">${fmtDate(c.checkin_date)}</div><h3>${esc(c.title)}</h3><div class="cd-msg">${esc(c.message)}</div>
+            ${wrapHtml(c, pl)}
+            <div class="cd-err"></div><button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}">🚀 Din ka update bhejo</button></div>`;
+        }
+        const chips = (pl.chips && pl.chips.length ? pl.chips : (CHIPS[kind] || CHIPS.other));
+        return `<div class="cd-item" data-id="${esc(c.id)}" data-kind="${esc(kind)}">
+          <div class="cd-date">${fmtDate(c.checkin_date)}</div>
+          <h3>${esc(c.title)}</h3>
+          <div class="cd-msg">${esc(c.message)}</div>
+          <div class="cd-chips">${chips.map((x) => `<button type="button" class="cd-chip">${esc(x)}</button>`).join('')}</div>
+          <textarea maxlength="3000" placeholder="Upar se ek chuno, ya apne shabdon mein likho..."></textarea>
+          <div class="cd-err"></div>
+          <button class="cd-btn" type="button" data-cd-save="${esc(c.id)}">Bhej do ✈️</button>
+        </div>`;
+      }).join('')}
+      <div class="cd-foot">Aapka jawab Claude padhega aur manager ki report mein jayega. Sach likho, Claude samajhdar hai 😉</div>
     </div>`;
     overlay.classList.add('open');
     document.body.classList.add('cd-blocked');
+    if (list.some((c) => c.kind === 'praise' || parsePayload(c).confetti)) confetti();
+  }
+
+  async function taskPut(id, body) {
+    const sc = GBSession.tokenFor('office') ? 'office' : scope;
+    const res = await GBSession.fetch('/api/tasks/' + encodeURIComponent(id), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }, sc);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.success) throw new Error(d.message || 'Update nahi hua');
+    return d;
+  }
+
+  async function saveWrap(item) {
+    const lines = [];
+    const errs = [];
+    for (const row of item.querySelectorAll('tr[data-task]')) {
+      const on = row.querySelector('.cd-tap button.on');
+      const rm = row.querySelector('.rm').value.trim();
+      if (!on && !rm) continue;
+      const id = row.dataset.task;
+      const k = on ? on.dataset.wrap : 'mid';
+      const body = k === 'done' ? { status: 'Completed', completion_remark: rm || 'Kaam complete (Daily Wrap)' }
+        : k === 'wait' ? { status: 'Pending by Client', client_pending_remark: rm || 'Client ka wait', internal_remark: rm || 'Client ka wait' }
+        : { internal_remark: rm || 'Kaam chal raha hai' };
+      try {
+        await taskPut(id, body);
+        lines.push(`${id}: ${k === 'done' ? 'Ho gaya' : k === 'wait' ? 'Client wait' : 'Chal raha'}${rm ? ' - ' + rm : ''}`);
+      } catch (e) { errs.push(`${id}: ${e.message}`); }
+    }
+    item.querySelectorAll('.cd-bulk').forEach((b) => {
+      const n = b.querySelector('.n').value;
+      const note = b.querySelector('.note').value.trim();
+      if (n !== '' || note) lines.push(`${b.querySelector('b').textContent}: aaj ${n || 0} aage badhe${note ? ' - ' + note : ''}`);
+    });
+    return { lines, errs };
   }
 
   async function onPopupClick(event) {
+    const chip = event.target.closest('.cd-chip');
+    if (chip) {
+      const ta = chip.closest('.cd-item').querySelector('textarea');
+      chip.classList.toggle('on');
+      const picked = [...chip.parentElement.querySelectorAll('.cd-chip.on')].map((x) => x.textContent);
+      const typed = ta.value.split('\n').filter((l) => !Object.values(CHIPS).flat().includes(l) && !l.startsWith('• ')).join('\n').trim();
+      ta.value = picked.map((x) => '• ' + x).join('\n') + (typed ? '\n' + typed : '');
+      return;
+    }
+    const tap = event.target.closest('[data-wrap]');
+    if (tap) {
+      const was = tap.classList.contains('on');
+      tap.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('on'));
+      if (!was) tap.classList.add('on');
+      return;
+    }
     const btn = event.target.closest('[data-cd-save]');
     if (!btn) return;
     const item = btn.closest('.cd-item');
-    const text = item.querySelector('textarea').value.trim();
     const err = item.querySelector('.cd-err');
-    if (text.length < 5) { err.textContent = 'Kripya apna reason likhein.'; item.querySelector('textarea').focus(); return; }
-    btn.disabled = true;
     err.textContent = '';
+    let text = btn.dataset.quick || '';
+    btn.disabled = true;
     try {
+      if (item.dataset.kind === 'wrap') {
+        const { lines, errs } = await saveWrap(item);
+        if (errs.length) { err.textContent = 'Ye update nahi hue: ' + errs.join(' | '); }
+        if (!lines.length && !errs.length) { err.textContent = 'Kam se kam ek task par tap karo ya bulk kaam ki ginti likho 🙂'; btn.disabled = false; return; }
+        if (!lines.length) { btn.disabled = false; return; }
+        text = 'Daily Wrap:\n' + lines.join('\n') + (errs.length ? '\nNahi hue: ' + errs.join(' | ') : '');
+      } else if (!text) {
+        text = item.querySelector('textarea').value.trim();
+        if (text.length < 2) { err.textContent = 'Ek chip chuno ya do shabd likh do 🙂'; item.querySelector('textarea').focus(); btn.disabled = false; return; }
+      }
       await call(`/my/${encodeURIComponent(btn.dataset.cdSave)}/reason`, { method: 'POST', body: JSON.stringify({ reason: text }) });
-      await loadPopup();
+      if (item.dataset.kind === 'wrap' && !err.textContent) confetti();
+      if (!err.textContent) await loadPopup();
+      else btn.disabled = false;
     } catch (e) {
       err.textContent = e.message;
       btn.disabled = false;
     }
   }
 
+  let lastStats = null;
+  async function loadStats() {
+    try { lastStats = await call('/my/stats'); } catch (e) { lastStats = null; }
+    renderFun();
+    return lastStats;
+  }
+
+  function renderFun() {
+    const user = GBSession.userFor(scope) || {};
+    if (user.user_type !== 'employee' || !lastStats || !lastStats.me) return;
+    const st = lastStats;
+    let chip = document.getElementById('cdFun');
+    if (!chip) {
+      chip = document.createElement('div');
+      chip.id = 'cdFun';
+      chip.title = 'Meri streak aur is hafte ka score';
+      document.body.appendChild(chip);
+      const card = document.createElement('div');
+      card.id = 'cdFunCard';
+      document.body.appendChild(card);
+      chip.onclick = () => { card.style.display = card.style.display === 'block' ? 'none' : 'block'; };
+    }
+    chip.innerHTML = `🔥 ${st.update_streak || 0} &nbsp;⭐ ${st.me.points} pts${st.me.rank ? ` &nbsp;#${st.me.rank}` : ''}`;
+    document.getElementById('cdFunCard').innerHTML = `<h4>Is hafte ka scorecard ⭐</h4>
+      <div>🔥 Update streak: <b>${st.update_streak || 0} din</b> &nbsp; 🐦 Time par: <b>${st.ontime_streak || 0} din</b></div>
+      <div style="margin-top:4px">Updates ${st.me.updates} &middot; Complete ${st.me.completed} &middot; Time par aaye ${st.me.on_time_days} din</div>
+      <div style="margin-top:8px">${(st.badges || []).map((b) => `<span class="b" title="${esc(b.why)}">${b.icon} ${esc(b.name)}</span>`).join('') || '<span style="color:#64748b">Abhi koi badge nahi. Roz update karo, time par aao, badges aayenge 😎</span>'}</div>
+      <div style="margin-top:10px;font-weight:700">🏆 Top 5 is hafte</div>
+      <ol>${(st.top || []).map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>
+      <div style="color:#64748b;margin-top:6px;font-size:11px">Points: har update 1, har complete kaam 3, time par aana 2.</div>`;
+  }
+
   async function loadPopup() {
     const user = GBSession.userFor(scope) || {};
     if (user.user_type !== 'employee' || !GBSession.tokenFor(scope)) return;
     try {
-      const data = await call('/my');
-      renderPopup(data.checkins || []);
+      const [data, stats] = await Promise.all([call('/my'), lastStats ? Promise.resolve(lastStats) : loadStats()]);
+      renderPopup(data.checkins || [], stats);
     } catch (e) {
       console.warn('[Claude Desk]', e.message);
     }
@@ -152,6 +354,7 @@
           <textarea id="cdrInsText" maxlength="4000" placeholder="Jaise: Harshit ka reason theek hai, unhe 2 din chhoot do. Ya: Saturday ko late check mat karna."></textarea>
           <button class="cd-btn" id="cdrInsSend" type="button">Bhejo</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
+        <div class="cdr-card"><h3>🏆 Is hafte ka scoreboard</h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: har update 1, har complete kaam 3, time par aana (10:20 tak) 2.</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Updates</th><th>Complete</th><th>Time par / din</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="6">Loading...</td></tr></tbody></table></div></div>
         <div class="cdr-card"><h3>Claude ki reports</h3><div id="cdrReports">Loading...</div></div>
         <div class="cdr-card"><h3>Employees se baat (check-ins)</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
           <thead><tr><th>Date</th><th>Employee</th><th>Baat</th><th>Employee ka reason</th><th>Claude ki raay</th></tr></thead>
@@ -197,6 +400,11 @@
     } catch (e) {
       repEl.textContent = e.message;
     }
+    try {
+      const b = await call('/leaderboard');
+      document.getElementById('cdrBoard').innerHTML = b.board.map((r, i) => `<tr><td>${i < 3 && r.points ? ['🥇', '🥈', '🥉'][i] : i + 1}</td><td><b>${esc(r.name)}</b></td>
+        <td><b>${r.points}</b></td><td>${r.updates}</td><td>${r.completed}</td><td>${r.on_time_days}/${r.days}</td></tr>`).join('');
+    } catch (e) { document.getElementById('cdrBoard').innerHTML = `<tr><td colspan="6">${esc(e.message)}</td></tr>`; }
   }
 
   async function sendInstruction() {
@@ -218,7 +426,7 @@
     window.addEventListener('load', () => setTimeout(() => {
       loadPopup();
       setupReportTab();
-      setInterval(loadPopup, 15 * 60000);
+      setInterval(() => { lastStats = null; loadPopup(); }, 15 * 60000);
     }, 800));
   }
 })();
