@@ -67,6 +67,15 @@ router.post('/my/:id/reason', authMiddleware, ready, async (req, res) => {
 // ── Fun side: streaks, badges and the weekly leaderboard ──────
 // Points this week (Mon-Sat, IST): 1 per task update, 3 per task completed, 2 per on-time day (in by 10:20).
 const ONTIME = '10:20:59';
+// The contest started in the week of Monday 14 Dec 2026: no "last week's star" from before that.
+const CONTEST_START = '2026-12-14';
+function lastWeekCounts() {
+  const ist = new Date(Date.now() + 19800000);
+  const dow = (ist.getUTCDay() + 6) % 7; // Monday = 0
+  const thisMonday = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - dow));
+  const lastMonday = new Date(thisMonday.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+  return lastMonday >= CONTEST_START;
+}
 
 // weeksAgo 0 = this week, 1 = last week.
 async function weekPoints(org, weeksAgo = 0) {
@@ -142,7 +151,7 @@ router.get('/my/stats', authMiddleware, ready, async (req, res) => {
   try {
     const [board, last] = await Promise.all([weekPoints(req.user.organization_id), weekPoints(req.user.organization_id, 1)]);
     const top = board.filter((r) => r.points > 0).slice(0, 5).map((r) => ({ name: r.name, points: r.points }));
-    const last_week_star = last[0] && last[0].points > 0 ? { name: last[0].name, points: last[0].points } : null;
+    const last_week_star = lastWeekCounts() && last[0] && last[0].points > 0 ? { name: last[0].name, points: last[0].points } : null;
     if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, top, last_week_star });
     const me = board.find((r) => r.emp_id === req.user.emp_id) || null;
     const st = await streaks(req.user.emp_id);
