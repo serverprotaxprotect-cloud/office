@@ -139,10 +139,66 @@
     } catch (e) { toast(e.message, 'error'); }
   }
 
-  // ── 2. Badges for task list rows ────────────────────────────
-  function badge(t) {
-    if (t.job_total) return `<br><span class="wf-chip job" title="Job stages" onclick="viewTask('${jsq(t.task_id)}')">&#129513; Stages ${t.job_done || 0}/${t.job_total}</span>`;
-    if (t.parent_task_id) return `<br><span class="wf-chip stage" title="${esc(t.stage_name || '')}" onclick="viewTask('${jsq(t.parent_task_id)}')">&#8627; Part of ${esc(t.parent_task_id)}</span>`;
+  // ── 2. Task lists: stages fold under their job ─────────────
+  const FLAT_KEY = 'wf_flat_list';
+  const isFlat = () => { try { return localStorage.getItem(FLAT_KEY) === '1'; } catch (e) { return false; } };
+
+  // Rows in display order: a job, then its stages that are in the same list (hidden until opened).
+  // A stage whose job is not in this list (it was passed to this person) stays a normal row.
+  function group(tasks, tb) {
+    addSwitch(tb);
+    if (isFlat()) return tasks.map((t) => ({ t, flat: true }));
+    const ids = new Set(tasks.map((t) => t.task_id));
+    const kids = new Map();
+    for (const t of tasks) {
+      if (t.parent_task_id && ids.has(t.parent_task_id)) {
+        if (!kids.has(t.parent_task_id)) kids.set(t.parent_task_id, []);
+        kids.get(t.parent_task_id).push(t);
+      }
+    }
+    const out = [];
+    for (const t of tasks) {
+      if (t.parent_task_id && ids.has(t.parent_task_id)) continue;
+      const k = kids.get(t.task_id) || [];
+      out.push({ t, kids: k.length });
+      for (const c of k) out.push({ t: c, child: true });
+    }
+    return out;
+  }
+
+  function addSwitch(tb) {
+    const table = tb && tb.closest('table');
+    if (!table || table.dataset.wfSwitch) return;
+    table.dataset.wfSwitch = '1';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'font-size:12px;color:#475569;margin:0 0 6px;display:flex;justify-content:flex-end';
+    bar.innerHTML = `<label style="cursor:pointer;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" ${isFlat() ? 'checked' : ''}> Stages alag dikhao</label>`;
+    bar.querySelector('input').onchange = (e) => {
+      try { localStorage.setItem(FLAT_KEY, e.target.checked ? '1' : '0'); } catch (err) { /* ignore */ }
+      refresh();
+    };
+    (table.parentElement || table).insertAdjacentElement('beforebegin', bar);
+  }
+
+  function toggle(btn, jobId) {
+    const tbody = btn.closest('tbody');
+    const rows = tbody ? tbody.querySelectorAll(`tr[data-wf-parent="${CSS.escape(jobId)}"]`) : [];
+    const open = btn.dataset.open !== '1';
+    rows.forEach((r) => { r.style.display = open ? '' : 'none'; });
+    btn.dataset.open = open ? '1' : '0';
+    btn.innerHTML = (open ? '&#9662;' : '&#9656;') + ' ' + btn.dataset.label;
+  }
+
+  function badge(t, kids, child) {
+    if (child) return '';
+    if (t.job_total) {
+      const now = t.current_stage ? ` &middot; Abhi: ${esc(t.current_stage)}${t.current_stage_with ? ' (' + esc(t.current_stage_with) + ')' : ''}` : ' &middot; Saare stages ho gaye';
+      const label = `${kids} stage${kids === 1 ? '' : 's'}`;
+      return `<br><span class="wf-chip job" title="Job card kholo" onclick="viewTask('${jsq(t.task_id)}')">&#129513; Stages ${t.job_done || 0}/${t.job_total}</span>
+        <small style="color:#64748b">${now}</small>
+        ${kids ? `<br><button type="button" class="wf-chip" style="border:1px solid #c4b5fd;background:#fff;color:#5b21b6" data-open="0" data-label="${esc(label)}" onclick="WF.toggle(this,'${jsq(t.task_id)}')">&#9656; ${esc(label)}</button>` : ''}`;
+    }
+    if (t.parent_task_id) return `<br><span class="wf-chip stage" title="Job: ${esc(t.parent_work_name || '')}" onclick="viewTask('${jsq(t.parent_task_id)}')">&#8627; Part of ${esc(t.parent_work_name || t.parent_task_id)}</span>`;
     return '';
   }
 
@@ -218,7 +274,7 @@
     } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
   }
 
-  window.WF = { renderJob, addSubtask, applyFlow, badge, newFlow, saveFlow };
+  window.WF = { renderJob, addSubtask, applyFlow, badge, group, toggle, newFlow, saveFlow };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(setupMasterPage, 800));
   else setTimeout(setupMasterPage, 800);
 })();
