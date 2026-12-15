@@ -435,7 +435,11 @@
     const sbAnchor = document.getElementById('sb-chat') || document.getElementById('sb-notifications');
     if (!dash || !sbAnchor) return;
     let access;
-    try { access = await call('/access'); } catch { return; }
+    // Retry a failed check (cold start / network blip) so the tab does not vanish for the owner or manager.
+    for (let i = 0; i < 4 && !access; i++) {
+      try { access = await call('/access'); } catch { await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
+    }
+    if (!access) return;
     if (!access.can_view_report) return;
     // Owner / manager are not in the race themselves: show them the race chip and flyer.
     if (!(lastStats && lastStats.me)) {
