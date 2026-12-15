@@ -1,9 +1,9 @@
 // Token login for Claude (the AI assistant that helps the office manage tasks).
 //
 // Claude sends "Authorization: Bearer <CLAUDE_API_TOKEN>". It acts as one existing, active
-// admin of one office (CLAUDE_ORG_ID + CLAUDE_ADMIN_USERNAME), shown on tasks and history
-// as "Claude AI". It can only reach the /api/claude routes, never the rest of the API.
-// If any of the three env vars is missing, every Claude request is refused.
+// admin (CLAUDE_ADMIN_USERNAME, and CLAUDE_ORG_ID only if that username is in several offices),
+// shown on tasks and history as "Claude AI". It can only reach the /api/claude routes.
+// Without CLAUDE_API_TOKEN or CLAUDE_ADMIN_USERNAME every Claude request is refused.
 const crypto = require('crypto');
 const db = require('../db');
 const { organizationReadOnly } = require('../services/authService');
@@ -20,9 +20,9 @@ function tokenMatches(given, expected) {
 
 module.exports = async (req, res, next) => {
   const expected = process.env.CLAUDE_API_TOKEN;
-  const orgId = process.env.CLAUDE_ORG_ID;
-  const adminUsername = process.env.CLAUDE_ADMIN_USERNAME;
-  if (!expected || !orgId || !adminUsername) {
+  const orgIdSetting = String(process.env.CLAUDE_ORG_ID || '').trim();
+  const adminUsername = String(process.env.CLAUDE_ADMIN_USERNAME || '').trim();
+  if (!expected || !adminUsername) {
     return res.status(503).json({ success: false, message: 'Claude API is not set up on this server' });
   }
   const header = String(req.headers['authorization'] || '');
@@ -32,24 +32,34 @@ module.exports = async (req, res, next) => {
   }
 
   try {
-    const orgRes = await db.runWithTenant({ bypassTenant: true }, () => db.query(
-      `SELECT id, org_code, office_name, status,
-              to_char(valid_until::date, 'YYYY-MM-DD') AS valid_until,
-              force_read_only
-       FROM organizations WHERE id=$1`,
-      [orgId]
+    // Same username match as the login page (services/authService.js): case and spaces ignored.
+    // The office is found from the admin; CLAUDE_ORG_ID is only needed if that username
+    // exists in more than one office.
+    const found = await db.runWithTenant({ bypassTenant: true }, () => db.query(
+      `SELECT a.id, a.username, a.role, COALESCE(a.status, 'Active') AS status,
+              o.id AS org_id, o.org_code, o.office_name, o.status AS org_status,
+              to_char(o.valid_until::date, 'YYYY-MM-DD') AS valid_until, o.force_read_only
+       FROM admins a JOIN organizations o ON o.id = a.organization_id
+       WHERE lower(trim(a.username)) = lower($1)
+         AND ($2 = '' OR o.id::text = $2)`,
+      [adminUsername, orgIdSetting]
     ));
-    const org = orgRes.rows[0];
-    if (!org || org.status !== 'Active') {
+    if (!found.rows.length) {
+      return res.status(403).json({ success: false, message: 'Claude admin account not found.' });
+    }
+    if (found.rows.length > 1) {
+      return res.status(409).json({ success: false, message: 'Admin username is in more than one office: set CLAUDE_ORG_ID.' });
+    }
+    const row = found.rows[0];
+    const admin = { id: row.id, username: row.username, role: row.role, status: row.status };
+    const org = {
+      id: row.org_id, org_code: row.org_code, office_name: row.office_name, status: row.org_status,
+      valid_until: row.valid_until, force_read_only: row.force_read_only,
+    };
+    if (org.status !== 'Active') {
       return res.status(403).json({ success: false, message: 'Organisation account is not active.' });
     }
-
-    const adminRes = await db.runWithTenant({ organizationId: org.id }, () => db.query(
-      `SELECT id, username, role, status FROM admins WHERE username=$1 AND organization_id=$2`,
-      [adminUsername, org.id]
-    ));
-    const admin = adminRes.rows[0];
-    if (!admin || admin.status !== 'Active') {
+    if (admin.status !== 'Active') {
       return res.status(403).json({ success: false, message: 'Claude admin account is not active.' });
     }
 
