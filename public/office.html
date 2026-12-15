@@ -2394,6 +2394,7 @@
 <script src="/assets/address-autocomplete.js"></script>
 <script src="/assets/auth-session.js"></script>
 <script src="/assets/claude-desk.js?v=20261215-1"></script>
+<script src="/assets/work-flow.js?v=20261215-1"></script>
 <script src="/assets/payment-request.js"></script>
 <script>
 // ── Auth & RBAC ───────────────────────────────────────────────
@@ -3711,7 +3712,7 @@ async function loadTasks(view) {
       <tr${isOverdue ? ' class="overdue-row"' : ''}>
         <td><small style="color:#64748b">${t.task_id}</small></td>
         <td title="${t.client_id||''}">${client.substring(0,26)}</td>
-        <td>${(t.work_name||'--').substring(0,28)}</td>
+        <td>${(t.work_name||'--').substring(0,28)}${window.WF ? WF.badge(t) : ''}</td>
         <td>${deptBadge(t)}</td>
         ${showAssign ? `<td>${t.assigned_to_name||'--'}</td>` : ''}
         ${showCreatedBy ? `<td>${t.created_by_name||'--'}</td>` : ''}
@@ -3938,7 +3939,7 @@ function printTableSection(tbodyId, title) {
 }
 
 async function viewTask(taskId) {
-  const data = await api(`/tasks/${taskId}`);
+  const data = await api(`/tasks/${taskId}`, { cache: false });
   if (!data.success) { showToast('Task not found','error'); return; }
   const t = data.task; const h = data.history || [];
 
@@ -3963,6 +3964,7 @@ async function viewTask(taskId) {
         ${t.next_followup_date ? `<div class="detail-item"><label>Next Followup</label><div class="val">${fmtDate(t.next_followup_date)}</div></div>` : ''}
       </div>
     </div>
+    <div id="wfJobBox"></div>
     <div style="font-size:13px;font-weight:700;color:#1e293b;margin-bottom:8px">History (${h.length})</div>
     ${h.length ? h.map(l => `
       <div class="history-item">
@@ -3976,6 +3978,7 @@ async function viewTask(taskId) {
   document.getElementById('taskDetailModal')._taskId = taskId;
   document.getElementById('taskDetailModal')._task = data.task;
   openModal('taskDetailModal');
+  if (window.WF) WF.renderJob(data);
 }
 
 function openUpdateFromDetail() {
