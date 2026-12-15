@@ -60,6 +60,33 @@ router.get('/employees', async (req, res) => {
   }
 });
 
+// ── GET /api/claude/clients ── find clients to put on tasks
+// ?search=<client id, name, mobile, email, GSTIN or PAN>  limit (default 50, max 200)
+router.get('/clients', async (req, res) => {
+  try {
+    const q = String(req.query.search || '').trim();
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+    const params = [];
+    let where = '';
+    if (q) {
+      params.push(`%${q}%`);
+      where = `WHERE client_id ILIKE $1 OR legal_name ILIKE $1 OR business_name ILIKE $1
+                  OR mobile_number ILIKE $1 OR email_id ILIKE $1 OR gst_no ILIKE $1 OR pan_no ILIKE $1`;
+    }
+    const r = await db.query(
+      `SELECT client_id, legal_name, business_name, agent_id, agent_name, mobile_number, email_id,
+              status, city, state, gst_no, pan_no
+       FROM clients ${where}
+       ORDER BY legal_name NULLS LAST LIMIT ${limit}`,
+      params
+    );
+    res.json({ success: true, clients: r.rows });
+  } catch (err) {
+    console.error('claude clients:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 // ── GET /api/claude/tasks ── filters, all optional:
 // status=open (default) | closed | all | <exact status>
 // assigned_to=<emp_id>  created_by=<emp_id>  self_assigned=1|0
