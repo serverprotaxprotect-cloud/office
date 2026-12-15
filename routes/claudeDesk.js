@@ -169,7 +169,9 @@ router.get('/access', authMiddleware, ready, async (req, res) => {
   try {
     res.json({ success: true, can_view_report: await desk.canViewReport(req.user) });
   } catch (err) {
-    res.json({ success: true, can_view_report: false });
+    // A passing DB hiccup must not look like "no access": the page retries on 503.
+    console.error('claude desk access:', err.message);
+    res.status(503).json({ success: false, message: 'Please try again' });
   }
 });
 
