@@ -22,6 +22,7 @@ const {
   evaluateEmployee,
 } = require('../services/performanceService');
 const { resolveWorkClassification } = require('../services/workClassificationService');
+const workFlow = require('../services/workFlowService');
 
 // ── IST helper (Asia/Kolkata = UTC+5:30) ─────────────────────
 function nowIST()   { return new Date(Date.now() + (5.5 * 60 * 60 * 1000)); }
@@ -306,6 +307,7 @@ router.get('/', authMiddleware, async (req, res) => {
     );
     const cntParams = params.slice(0, -2);
     const cnt = await db.query(`SELECT COUNT(*) FROM tasks t WHERE ${where}`, cntParams);
+    await workFlow.decorateTasks(result.rows);
     res.json({ success: true, tasks: result.rows, total: parseInt(cnt.rows[0].count), page: parseInt(page), limit: parseInt(limit) });
   } catch (err) {
     console.error(err);
@@ -511,11 +513,137 @@ router.post('/custom-work/classify', authMiddleware, async (req, res) => {
   }
 });
 
+// ── Work Flow (Stages) ────────────────────────────────────────
+// Job owner (assignee), its creator and admins may add stages / sub-tasks to a job.
+const canManageJob = (user, task) => isAdminView(user) || user.is_claude ||
+  task.assigned_to_id === user.emp_id || task.created_by_id === user.emp_id;
+
+async function loadTaskForUpdate(conn, taskId) {
+  const r = await conn.query('SELECT * FROM tasks WHERE task_id=$1 AND active_flag=true FOR UPDATE', [taskId]);
+  if (!r.rows.length) { const e = new Error('Task not found'); e.statusCode = 404; throw e; }
+  return r.rows[0];
+}
+
+router.get('/:id/stages', authMiddleware, async (req, res) => {
+  try {
+    await workFlow.ensureTables();
+    const stages = await workFlow.stagesOf(null, req.params.id);
+    const parent = await workFlow.parentOf(null, req.params.id);
+    res.json({ success: true, stages, parent });
+  } catch (err) {
+    console.error('[work flow] stages:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// Put the work flow's stages on an existing task (one that had none).
+router.post('/:id/apply-flow', authMiddleware, async (req, res) => {
+  const conn = await db.pool.connect();
+  try {
+    await conn.query('BEGIN');
+    await workFlow.ensureDefaults(conn, req.user.organization_id);
+    const parent = await loadTaskForUpdate(conn, req.params.id);
+    if (!canManageJob(req.user, parent)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
+    if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('Task band ho chuka hai'); e.statusCode = 400; throw e; }
+    if (await workFlow.parentOf(conn, parent.task_id)) { const e = new Error('Ye khud ek stage task hai'); e.statusCode = 400; throw e; }
+    const flows = await workFlow.listFlows(conn, req.user.organization_id);
+    const flow = req.body.flow_id
+      ? flows.find(f => String(f.id) === String(req.body.flow_id) && f.enabled)
+      : await workFlow.findFlowForWork(conn, req.user.organization_id, parent.work_name);
+    if (!flow || !flow.stages.length) { const e = new Error('Is work ke liye koi Work Flow nahi mila'); e.statusCode = 404; throw e; }
+    const created = await workFlow.applyFlow(conn, req.user, parent, flow);
+    await conn.query('COMMIT');
+    res.json({ success: true, message: `${created.length} stages bane`, stages: created });
+  } catch (err) {
+    try { await conn.query('ROLLBACK'); } catch {}
+    if (!err.statusCode) console.error('[work flow] apply:', err);
+    res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });
+  } finally { conn.release(); }
+});
+
+// Add an extra sub-task to a job (after or besides the fixed stages).
+router.post('/:id/subtasks', authMiddleware, async (req, res) => {
+  const stageName = workFlow.clean(req.body.stage_name || req.body.work_name, 200);
+  if (!stageName) return res.status(400).json({ success: false, message: 'Sub-task ka naam likho' });
+  const conn = await db.pool.connect();
+  try {
+    await conn.query('BEGIN');
+    await workFlow.ensureTables();
+    const parent = await loadTaskForUpdate(conn, req.params.id);
+    if (!canManageJob(req.user, parent)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
+    if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('Task band ho chuka hai'); e.statusCode = 400; throw e; }
+    if (await workFlow.parentOf(conn, parent.task_id)) { const e = new Error('Stage task ke andar sub-task nahi, main job mein jodo'); e.statusCode = 400; throw e; }
+    let assignee = null;
+    if (req.body.assigned_to_id) {
+      const e = await conn.query(`SELECT emp_id, formal_name, name FROM emplist WHERE emp_id=$1 AND status='Active'`, [req.body.assigned_to_id]);
+      if (!e.rows.length) { const er = new Error('Employee nahi mila'); er.statusCode = 400; throw er; }
+      assignee = { id: e.rows[0].emp_id, name: e.rows[0].formal_name || e.rows[0].name };
+    }
+    const max = await conn.query(`SELECT COALESCE(MAX(seq),0)::int AS m FROM task_stage_links WHERE parent_task_id=$1`, [parent.task_id]);
+    const created = await workFlow.createStageTask(conn, req.user, parent,
+      { stage_name: stageName, seq: max.rows[0].m + 1, label: `Sub-task: ${stageName}` },
+      { assigned_to_id: assignee?.id, assigned_to_name: assignee?.name, due_date: req.body.due_date || null,
+        work_description: req.body.work_description, is_extra: true });
+    await conn.query('COMMIT');
+    if (created.assigned_to_id !== req.user.emp_id) {
+      await createNotif(created.assigned_to_id, 'task_assigned', '📋 Naya Sub-task',
+        `"${stageName}" (job: ${parent.work_name}, ${parent.legal_name || parent.business_name || parent.task_id}) aapko diya gaya by ${req.user.formal_name || req.user.name}`,
+        created.task_id).catch(() => {});
+    }
+    res.json({ success: true, message: 'Sub-task ban gaya', task: created });
+  } catch (err) {
+    try { await conn.query('ROLLBACK'); } catch {}
+    if (!err.statusCode) console.error('[work flow] subtask:', err);
+    res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });
+  } finally { conn.release(); }
+});
+
+// Admin: attach an existing task to a job as one of its stages (for work already split up by hand).
+router.post('/:id/link-stage', authMiddleware, async (req, res) => {
+  if (!isAdminView(req.user) && !req.user.is_claude) return res.status(403).json({ success: false, message: 'Access denied' });
+  const childId = workFlow.clean(req.body.child_task_id, 60);
+  const stageName = workFlow.clean(req.body.stage_name, 200);
+  if (!childId) return res.status(400).json({ success: false, message: 'child_task_id required' });
+  const conn = await db.pool.connect();
+  try {
+    await conn.query('BEGIN');
+    await workFlow.ensureTables();
+    const parent = await loadTaskForUpdate(conn, req.params.id);
+    const child = await loadTaskForUpdate(conn, childId);
+    if (child.task_id === parent.task_id) { const e = new Error('Same task'); e.statusCode = 400; throw e; }
+    if (await workFlow.parentOf(conn, parent.task_id)) { const e = new Error('Parent khud ek stage task hai'); e.statusCode = 400; throw e; }
+    if (await workFlow.parentOf(conn, child.task_id)) { const e = new Error('Ye task pehle se kisi job ka stage hai'); e.statusCode = 409; throw e; }
+    const kids = await conn.query(`SELECT 1 FROM task_stage_links WHERE parent_task_id=$1 LIMIT 1`, [child.task_id]);
+    if (kids.rows.length) { const e = new Error('Is task ke apne stages hain'); e.statusCode = 400; throw e; }
+    const max = await conn.query(`SELECT COALESCE(MAX(seq),0)::int AS m FROM task_stage_links WHERE parent_task_id=$1`, [parent.task_id]);
+    const seq = Number(req.body.seq) || max.rows[0].m + 1;
+    await conn.query(
+      `INSERT INTO task_stage_links (organization_id, parent_task_id, child_task_id, seq, stage_name, is_extra, created_by_name)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [req.user.organization_id, parent.task_id, child.task_id, seq, stageName || child.work_name || 'Stage', !req.body.seq, req.user.formal_name || req.user.name]
+    );
+    await conn.query('COMMIT');
+    res.json({ success: true, message: 'Stage jud gaya' });
+  } catch (err) {
+    try { await conn.query('ROLLBACK'); } catch {}
+    if (!err.statusCode) console.error('[work flow] link:', err);
+    res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });
+  } finally { conn.release(); }
+});
+
 router.get('/:id', authMiddleware, async (req, res) => {
   try {
     const r = await db.query('SELECT * FROM tasks WHERE task_id=$1', [req.params.id]);
     if (!r.rows.length) return res.status(404).json({ success: false, message: 'Task not found' });
     const hist = await db.query('SELECT * FROM task_history WHERE task_id=$1 ORDER BY updated_at DESC', [req.params.id]);
+    let job = null;
+    let parent = null;
+    try {
+      await workFlow.ensureTables();
+      const stages = await workFlow.stagesOf(null, req.params.id);
+      if (stages.length) job = { stages, total: stages.length, done: stages.filter(x => ['Completed','Cancelled'].includes(x.status)).length };
+      parent = await workFlow.parentOf(null, req.params.id);
+    } catch (wfErr) { console.error('[work flow] task view:', wfErr.message); }
     const compliance = await db.query(
       `SELECT id, compliance_code, compliance_name, financial_year, srn
          FROM company_compliance_records
@@ -523,7 +651,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
         LIMIT 1`,
       [req.params.id]
     );
-    res.json({ success: true, task: r.rows[0], history: hist.rows, company_compliance: compliance.rows[0] || null });
+    res.json({ success: true, task: r.rows[0], history: hist.rows, company_compliance: compliance.rows[0] || null, job, parent });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -540,7 +668,7 @@ router.post('/', authMiddleware, async (req, res) => {
     assigned_to_id, assigned_to_name,
     internal_remark, professional_fees, challan_amount, other_expense, fees_applicable,
     work_name_id, module_link,
-    custom_department, custom_grouping_name,
+    custom_department, custom_grouping_name, skip_stages,
   } = req.body;
   if (!work_name) return res.status(400).json({ success: false, message: 'Work name required' });
   if (!due_date) return res.status(400).json({ success: false, message: 'Due date required' });
@@ -590,6 +718,16 @@ router.post('/', authMiddleware, async (req, res) => {
         moduleLinkResult ? `${internal_remark || ''}${internal_remark ? '\n' : ''}Linked to ${moduleLinkResult.label}` : (internal_remark||null),
       ]
     );
+    // Work Flow: a work name with stages gets one stage task per stage (see services/workFlowService.js).
+    let stagesCreated = [];
+    if (!skip_stages) {
+      await workFlow.ensureDefaults(conn, req.user.organization_id);
+      const flow = await workFlow.findFlowForWork(conn, req.user.organization_id, work_name);
+      if (flow) {
+        const parentRow = (await conn.query('SELECT * FROM tasks WHERE task_id=$1', [taskId])).rows[0];
+        stagesCreated = await workFlow.applyFlow(conn, req.user, parentRow, flow);
+      }
+    }
     await conn.query('COMMIT');
     try {
       await recordWorkActivity({
@@ -614,7 +752,7 @@ router.post('/', authMiddleware, async (req, res) => {
         taskId
       );
     }
-    res.json({ success: true, message: moduleLinkResult ? 'Task created and linked!' : 'Task created!', task_id: taskId, module_link: moduleLinkResult || null });
+    res.json({ success: true, message: (moduleLinkResult ? 'Task created and linked!' : 'Task created!') + (stagesCreated.length ? ` ${stagesCreated.length} stages bane.` : ''), task_id: taskId, module_link: moduleLinkResult || null, stages: stagesCreated });
   } catch (err) {
     try { await conn.query('ROLLBACK'); } catch {}
     console.error(err);
@@ -649,7 +787,20 @@ router.put('/:id', authMiddleware, async (req, res) => {
         throw err;
       }
       let linkedCompliance = null;
+      await workFlow.ensureTables();
       if (status === 'Completed') {
+        // A job (task with stages) closes only when every stage is done.
+        const openStages = await conn.query(
+          `SELECT l.stage_name FROM task_stage_links l
+             JOIN tasks t ON t.task_id = l.child_task_id AND t.active_flag = true
+            WHERE l.parent_task_id=$1 AND t.status NOT IN ('Completed','Cancelled')`,
+          [taskId]
+        );
+        if (openStages.rows.length) {
+          const err = new Error(`Pehle saare stages complete karo: ${openStages.rows.length} baaki (${openStages.rows.slice(0, 3).map(x => x.stage_name).join(', ')}${openStages.rows.length > 3 ? ', ...' : ''})`);
+          err.statusCode = 400;
+          throw err;
+        }
         const completionText = String(completion_remark || '').trim();
         if (!completionText) {
           const err = new Error('Completion remarks required before completing task');
@@ -679,6 +830,15 @@ router.put('/:id', authMiddleware, async (req, res) => {
         `UPDATE tasks SET status=COALESCE($1,status), priority=COALESCE($2,priority), due_date=COALESCE($3::date,due_date), assigned_to_id=COALESCE($4,assigned_to_id), assigned_to_name=COALESCE($5,assigned_to_name), internal_remark=COALESCE($6,internal_remark), client_pending_remark=COALESCE($7,client_pending_remark), completion_remark=COALESCE($8,completion_remark), next_followup_date=COALESCE($9::date,next_followup_date), drive_link=COALESCE($10,drive_link), professional_fees=COALESCE($11,professional_fees), challan_amount=COALESCE($12,challan_amount), other_expense=COALESCE($13,other_expense), total_amount=$14, fees_applicable=COALESCE($15,fees_applicable), completion_date=$16, last_updated_at=NOW(), last_updated_by_id=$17, last_updated_by_name=$18 WHERE task_id=$19`,
         [status||null, priority||null, due_date||null, assigned_to_id||null, assigned_to_name||null, internal_remark||null, client_pending_remark||null, completion_remark||null, next_followup_date||null, drive_link||null, professionalFees, challanAmount, otherExpense, total||null, fees_applicable||null, completionDate||null, emp_id, formal_name||name, taskId]
       );
+      if (assigned_to_id && assigned_to_id !== old.assigned_to_id) {
+        // Job passed to someone else: open stages still with the old person go along.
+        await conn.query(
+          `UPDATE tasks SET assigned_to_id=$1, assigned_to_name=$2, last_updated_at=NOW(), last_updated_by_id=$3, last_updated_by_name=$4
+            WHERE task_id IN (SELECT child_task_id FROM task_stage_links WHERE parent_task_id=$5)
+              AND assigned_to_id=$6 AND status NOT IN ('Completed','Cancelled') AND active_flag=true`,
+          [assigned_to_id, assigned_to_name || null, emp_id, formal_name || name, taskId, old.assigned_to_id]
+        );
+      }
       await conn.query(
         `INSERT INTO task_history (log_id,task_id,action,old_status,new_status,old_assigned_to,new_assigned_to,old_due_date,new_due_date,updated_by_id,updated_by_name,updated_at,remark)
          VALUES ($1,$2,'Updated',$3,$4,$5,$6,$7,$8,$9,$10,NOW(),$11)`,
@@ -782,6 +942,22 @@ router.put('/:id', authMiddleware, async (req, res) => {
         `${taskLabel} ka status "${status}" ho gaya by ${byName}`,
         taskId
       );
+    }
+
+    // ── Work Flow: a stage finished -> tell the job's owner ──────
+    if (status === 'Completed' && status !== old.status) {
+      try {
+        const job = await workFlow.parentOf(null, taskId);
+        if (job && job.assigned_to_id && job.assigned_to_id !== emp_id) {
+          const left = (await workFlow.stagesOf(null, job.parent_task_id)).filter(x => !['Completed','Cancelled'].includes(x.status)).length;
+          await createNotif(
+            job.assigned_to_id, 'task_status',
+            `✅ Stage complete: ${job.stage_name}`,
+            `"${job.work_name}" (${job.legal_name || job.business_name || job.parent_task_id}) ka stage "${job.stage_name}" ${byName} ne complete kiya. ${left ? left + ' stage baaki.' : 'Saare stages ho gaye, ab job complete kar sakte hain.'}`,
+            job.parent_task_id
+          );
+        }
+      } catch (wfErr) { console.error('[work flow] stage notify:', wfErr.message); }
     }
 
     res.json({ success: true, message: 'Task updated!' });

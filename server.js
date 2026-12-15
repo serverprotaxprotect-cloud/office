@@ -147,6 +147,7 @@ app.use('/api/studio', require('./routes/studio'));
 app.use('/api/billing', require('./routes/billing'));
 app.use('/api/claude', require('./routes/claude'));
 app.use('/api/claude-desk', require('./routes/claudeDesk'));
+app.use('/api/work-flows', require('./routes/workFlows'));
 
 app.get('/api/maps/config', (req, res) => {
   if (!process.env.GOOGLE_MAPS_API_KEY) {
