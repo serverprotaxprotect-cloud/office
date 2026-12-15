@@ -97,6 +97,37 @@
     #cdFunCard h4{margin:0 0 8px;font-size:14px}
     #cdFunCard .b{display:inline-block;background:#fef3c7;border-radius:12px;padding:3px 8px;margin:0 4px 4px 0}
     #cdFunCard ol{margin:6px 0 0;padding-left:20px}
+    #cdFunCard .tips{margin-top:10px;background:#f1f5f9;border-radius:10px;padding:8px 10px}
+    #cdFunCard .tips .h{display:block;font-weight:800;margin-bottom:4px}
+    #cdFunCard .tips ul{margin:0;padding-left:18px}
+    #cdFlyer{position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.78);display:flex;align-items:center;justify-content:center;padding:16px;animation:cdFade .35s ease}
+    #cdFlyer .fl{position:relative;width:440px;max-width:100%;max-height:92vh;overflow:auto;border-radius:22px;color:#fff;text-align:center;padding:26px 24px 22px;
+      background:linear-gradient(135deg,#312e81,#7c3aed,#db2777,#f59e0b);background-size:300% 300%;animation:cdGrad 8s ease infinite,cdPop .55s cubic-bezier(.2,1.4,.4,1);box-shadow:0 25px 70px rgba(0,0,0,.45)}
+    #cdFlyer .trophy{font-size:72px;line-height:1;display:inline-block;animation:cdBounce 1.6s ease-in-out infinite;filter:drop-shadow(0 8px 14px rgba(0,0,0,.35))}
+    #cdFlyer .kicker{letter-spacing:3px;font-size:11px;font-weight:800;opacity:.85;margin-top:8px;text-transform:uppercase}
+    #cdFlyer h2{margin:4px 0 4px;font-size:26px;font-weight:900;background:linear-gradient(90deg,#fff,#fde68a,#fff);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:cdShine 2.5s linear infinite}
+    #cdFlyer .sub{font-size:14px;opacity:.95;margin-bottom:14px}
+    #cdFlyer .last{background:rgba(255,255,255,.16);border-radius:12px;padding:8px 10px;font-size:13px;margin-bottom:12px}
+    #cdFlyer .race{background:rgba(255,255,255,.12);border-radius:14px;padding:10px 12px;text-align:left}
+    #cdFlyer .race .r{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+    #cdFlyer .race .n{width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+    #cdFlyer .race .bar{flex:1;height:10px;background:rgba(255,255,255,.2);border-radius:6px;overflow:hidden}
+    #cdFlyer .race .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#fde68a,#f59e0b);border-radius:6px;transition:width 1.4s cubic-bezier(.2,.8,.2,1)}
+    #cdFlyer .me{margin-top:10px;font-size:13.5px;font-weight:800}
+    #cdFlyer .tips{text-align:left;background:#fff;color:#1e293b;border-radius:14px;padding:12px 14px;margin-top:14px;font-size:13px}
+    #cdFlyer .tips .h{display:block;font-weight:800;margin-bottom:6px;color:#7c3aed}
+    #cdFlyer .tips ul{margin:0;padding-left:18px}
+    #cdFlyer .tips li{margin:3px 0}
+    #cdFlyer .go{margin-top:16px;border:0;border-radius:24px;padding:11px 26px;font-weight:900;font-size:15px;color:#7c3aed;background:#fff;cursor:pointer;animation:cdPulse 1.8s ease-in-out infinite;font-family:inherit}
+    #cdFlyer .x{position:absolute;right:12px;top:10px;background:none;border:0;color:#fff;font-size:22px;cursor:pointer;opacity:.8}
+    #cdFlyer .star{position:absolute;pointer-events:none;animation:cdFloat linear infinite;opacity:.8}
+    @keyframes cdFade{from{opacity:0}to{opacity:1}}
+    @keyframes cdPop{from{transform:scale(.6) translateY(30px);opacity:0}to{transform:none;opacity:1}}
+    @keyframes cdGrad{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+    @keyframes cdBounce{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-12px) rotate(4deg)}}
+    @keyframes cdShine{to{background-position:200% center}}
+    @keyframes cdPulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(255,255,255,.6)}50%{transform:scale(1.05);box-shadow:0 0 0 10px rgba(255,255,255,0)}}
+    @keyframes cdFloat{from{transform:translateY(0) rotate(0)}to{transform:translateY(-520px) rotate(360deg)}}
   `;
   document.head.appendChild(funStyle);
 
@@ -298,7 +329,7 @@
     if (!chip) {
       chip = document.createElement('div');
       chip.id = 'cdFun';
-      chip.title = 'Meri streak aur is hafte ka score';
+      chip.title = 'My streak and this week\'s score';
       document.body.appendChild(chip);
       const card = document.createElement('div');
       card.id = 'cdFunCard';
@@ -306,13 +337,61 @@
       chip.onclick = () => { card.style.display = card.style.display === 'block' ? 'none' : 'block'; };
     }
     chip.innerHTML = `🔥 ${st.update_streak || 0} &nbsp;⭐ ${st.me.points} pts${st.me.rank ? ` &nbsp;#${st.me.rank}` : ''}`;
-    document.getElementById('cdFunCard').innerHTML = `<h4>Is hafte ka scorecard ⭐</h4>
-      <div>🔥 Update streak: <b>${st.update_streak || 0} din</b> &nbsp; 🐦 Time par: <b>${st.ontime_streak || 0} din</b></div>
-      <div style="margin-top:4px">Updates ${st.me.updates} &middot; Complete ${st.me.completed} &middot; Time par aaye ${st.me.on_time_days} din</div>
-      <div style="margin-top:8px">${(st.badges || []).map((b) => `<span class="b" title="${esc(b.why)}">${b.icon} ${esc(b.name)}</span>`).join('') || '<span style="color:#64748b">Abhi koi badge nahi. Roz update karo, time par aao, badges aayenge 😎</span>'}</div>
-      <div style="margin-top:10px;font-weight:700">🏆 Top 5 is hafte</div>
+    document.getElementById('cdFunCard').innerHTML = `<h4>This week's scorecard ⭐</h4>
+      <div>🔥 Update streak: <b>${st.update_streak || 0} day(s)</b> &nbsp; 🐦 On time: <b>${st.ontime_streak || 0} day(s)</b></div>
+      <div style="margin-top:4px">Updates ${st.me.updates} &middot; Completed ${st.me.completed} &middot; On-time days ${st.me.on_time_days}</div>
+      <div style="margin-top:8px">${(st.badges || []).map((b) => `<span class="b" title="${esc(b.why)}">${b.icon} ${esc(b.name)}</span>`).join('') || '<span style="color:#64748b">No badges yet. Update daily and come on time to earn them 😎</span>'}</div>
+      <div style="margin-top:10px;font-weight:700">🏆 Employee of the Week race</div>
       <ol>${(st.top || []).map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>
-      <div style="color:#64748b;margin-top:6px;font-size:11px">Points: har update 1, har complete kaam 3, time par aana 2.</div>`;
+      ${st.last_week_star ? `<div style="margin-top:6px">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> (${st.last_week_star.points} pts)</div>` : ''}
+      ${TIPS_HTML}`;
+  }
+
+  const TIPS_HTML = `<div class="tips"><span class="h">How to increase your points</span><ul>
+      <li>✍️ <b>+1</b> for every task update with a clear remark</li>
+      <li>✅ <b>+3</b> for every task you complete yourself</li>
+      <li>⏰ <b>+2</b> for every day you mark attendance by 10:20 AM</li>
+      <li>🔥 Update your tasks every day to build your streak and unlock badges</li>
+      <li>🥷 Finish work before the due date to earn the Deadline Ninja badge</li>
+    </ul><div style="margin-top:6px;color:#64748b;font-size:11px">Points reset every Monday. The Employee of the Week is announced every Saturday evening.</div></div>`;
+
+  // ── Employee of the Week flyer: once a day on the office (client management) site ──
+  function showFlyer(st) {
+    if (scope !== 'office' || !st || !st.me || document.getElementById('cdFlyer')) return;
+    const key = 'cdFlyer:' + new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    try { if (localStorage.getItem(key)) return; } catch (e) { /* private mode */ }
+    const top = (st.top || []).slice(0, 3);
+    const max = Math.max(1, ...top.map((t) => t.points), st.me.points || 0);
+    const medals = ['🥇', '🥈', '🥉'];
+    const el = document.createElement('div');
+    el.id = 'cdFlyer';
+    el.innerHTML = `<div class="fl" role="dialog" aria-label="Employee of the Week">
+      <button class="x" aria-label="Close">&times;</button>
+      <div class="trophy">🏆</div>
+      <div class="kicker">Gee Bharat presents</div>
+      <h2>Employee of the Week</h2>
+      <div class="sub">Who will take the crown this week? It could be you! ✨</div>
+      ${st.last_week_star ? `<div class="last">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> with ${st.last_week_star.points} points</div>` : ''}
+      <div class="race">${top.length ? top.map((t, i) => `<div class="r"><span>${medals[i]}</span><span class="n">${esc(t.name)}</span><span class="bar"><i data-w="${Math.round(100 * t.points / max)}"></i></span><b>${t.points}</b></div>`).join('') : '<div style="text-align:center">The race has just begun. Be the first on the board! 🚀</div>'}</div>
+      <div class="me">You: ${st.me.rank ? '#' + st.me.rank + ' &middot; ' : ''}${st.me.points} points 🔥 ${st.update_streak || 0}-day streak</div>
+      ${TIPS_HTML}
+      <button class="go">Let's go! 🚀</button>
+    </div>`;
+    document.body.appendChild(el);
+    const fl = el.querySelector('.fl');
+    for (let i = 0; i < 14; i++) {
+      const s2 = document.createElement('span');
+      s2.className = 'star';
+      s2.textContent = ['⭐', '✨', '🌟'][i % 3];
+      s2.style.cssText = `left:${Math.random() * 95}%;top:${60 + Math.random() * 60}%;font-size:${12 + Math.random() * 14}px;animation-duration:${5 + Math.random() * 6}s;animation-delay:${-Math.random() * 6}s`;
+      fl.appendChild(s2);
+    }
+    setTimeout(() => el.querySelectorAll('.bar i').forEach((b) => { b.style.width = b.dataset.w + '%'; }), 250);
+    const close = () => { try { localStorage.setItem(key, '1'); } catch (e) { /* ignore */ } el.remove(); };
+    el.querySelector('.go').onclick = close;
+    el.querySelector('.x').onclick = close;
+    el.onclick = (e) => { if (e.target === el) close(); };
+    confetti();
   }
 
   async function loadPopup() {
@@ -321,6 +400,8 @@
     try {
       const [data, stats] = await Promise.all([call('/my'), lastStats ? Promise.resolve(lastStats) : loadStats()]);
       renderPopup(data.checkins || [], stats);
+      const ov = document.getElementById('cdOverlay');
+      if (!ov || !ov.classList.contains('open')) showFlyer(stats);
     } catch (e) {
       console.warn('[Claude Desk]', e.message);
     }
@@ -354,7 +435,7 @@
           <textarea id="cdrInsText" maxlength="4000" placeholder="Jaise: Harshit ka reason theek hai, unhe 2 din chhoot do. Ya: Saturday ko late check mat karna."></textarea>
           <button class="cd-btn" id="cdrInsSend" type="button">Bhejo</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
-        <div class="cdr-card"><h3>🏆 Is hafte ka scoreboard</h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: har update 1, har complete kaam 3, time par aana (10:20 tak) 2.</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Updates</th><th>Complete</th><th>Time par / din</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="6">Loading...</td></tr></tbody></table></div></div>
+        <div class="cdr-card"><h3>🏆 Employee of the Week: leaderboard</h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: +1 per task update, +3 per task completed by the employee, +2 per day in by 10:20 AM. Resets every Monday.</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="6">Loading...</td></tr></tbody></table></div></div>
         <div class="cdr-card"><h3>Claude ki reports</h3><div id="cdrReports">Loading...</div></div>
         <div class="cdr-card"><h3>Employees se baat (check-ins)</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
           <thead><tr><th>Date</th><th>Employee</th><th>Baat</th><th>Employee ka reason</th><th>Claude ki raay</th></tr></thead>

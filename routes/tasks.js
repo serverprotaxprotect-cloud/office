@@ -1,3 +1,4 @@
+const taskIds = require('../utils/taskIds');
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
@@ -62,13 +63,13 @@ router.get('/meta', authMiddleware, async (req, res) => {
            FROM emplist e
            LEFT JOIN daily_attendance da
              ON da.emp_id = e.emp_id
-            AND da.date::date = CURRENT_DATE
+            AND da.date::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
            LEFT JOIN (
              SELECT emp_id,
                     MIN(time) FILTER (WHERE action='IN') AS first_in,
                     MAX(time) FILTER (WHERE action='OUT') AS last_out
                FROM attendance_log
-              WHERE date::date = CURRENT_DATE
+              WHERE date::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
               GROUP BY emp_id
            ) al ON al.emp_id = e.emp_id
           WHERE e.status='Active'
@@ -98,8 +99,8 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       // Admin view: all-employee stats
       const [allActive, overdue, completedToday, empBreakdown, statusBreak, deptBreak] = await Promise.all([
         db.query(`SELECT COUNT(*) FROM tasks WHERE active_flag=true AND status NOT IN ('Completed','Cancelled')`),
-        db.query(`SELECT COUNT(*) FROM tasks WHERE active_flag=true AND due_date < CURRENT_DATE AND status NOT IN ('Completed','Cancelled')`),
-        db.query(`SELECT COUNT(*) FROM tasks WHERE status='Completed' AND completion_date::date = CURRENT_DATE`),
+        db.query(`SELECT COUNT(*) FROM tasks WHERE active_flag=true AND due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed','Cancelled')`),
+        db.query(`SELECT COUNT(*) FROM tasks WHERE status='Completed' AND completion_date::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date`),
         db.query(
           `SELECT t.assigned_to_name, t.assigned_to_id,
                   COALESCE(e.designation, a.role, '--') AS designation,
@@ -138,7 +139,7 @@ router.get('/dashboard', authMiddleware, async (req, res) => {
       db.query(`SELECT COUNT(*) FROM tasks WHERE assigned_to_id=$1 AND active_flag=true AND status NOT IN ('Completed','Cancelled')`, [emp_id]),
       db.query(`SELECT COUNT(*) FROM tasks WHERE created_by_id=$1 AND assigned_to_id<>$1 AND active_flag=true AND status NOT IN ('Completed','Cancelled')`, [emp_id]),
       db.query(`SELECT COUNT(*) FROM tasks WHERE active_flag=true AND status NOT IN ('Completed','Cancelled')`),
-      db.query(`SELECT COUNT(*) FROM tasks WHERE assigned_to_id=$1 AND active_flag=true AND due_date < CURRENT_DATE AND status NOT IN ('Completed','Cancelled')`, [emp_id]),
+      db.query(`SELECT COUNT(*) FROM tasks WHERE assigned_to_id=$1 AND active_flag=true AND due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed','Cancelled')`, [emp_id]),
     ]);
     const statusBreak = await db.query(
       `SELECT status, COUNT(*) as cnt FROM tasks WHERE assigned_to_id=$1 AND active_flag=true GROUP BY status ORDER BY cnt DESC`,
@@ -299,7 +300,7 @@ router.get('/', authMiddleware, async (req, res) => {
               t.professional_fees, t.total_amount, t.billing_status,
               t.last_updated_at, t.completion_date, t.drive_link,
               t.work_category, t.grouping_name, t.department, t.is_custom_work,
-              CASE WHEN t.due_date < CURRENT_DATE AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END as is_overdue
+              CASE WHEN t.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END as is_overdue
        FROM tasks t WHERE ${where}
        ORDER BY ${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -324,11 +325,11 @@ router.get('/notifications', authMiddleware, async (req, res) => {
       const [dueTodayRes, overdueRes, assignedRes, absentRes] = await Promise.all([
         db.query(
           `SELECT task_id, work_name, legal_name, business_name, client_id, due_date, status, priority, assigned_to_name, created_by_name
-           FROM tasks WHERE due_date::date = CURRENT_DATE AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY priority DESC`
+           FROM tasks WHERE due_date::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY priority DESC`
         ),
         db.query(
           `SELECT task_id, work_name, legal_name, business_name, client_id, due_date, status, priority, assigned_to_name, created_by_name
-           FROM tasks WHERE due_date < CURRENT_DATE AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY due_date ASC LIMIT 50`
+           FROM tasks WHERE due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY due_date ASC LIMIT 50`
         ),
         db.query(
           `SELECT task_id, work_name, legal_name, business_name, client_id, due_date, status, priority, created_by_name, assigned_to_name, created_at
@@ -339,7 +340,7 @@ router.get('/notifications', authMiddleware, async (req, res) => {
            FROM emplist e
            WHERE e.status = 'Active'
              AND e.emp_id NOT IN (
-               SELECT DISTINCT emp_id FROM attendance_log WHERE date::date = CURRENT_DATE
+               SELECT DISTINCT emp_id FROM attendance_log WHERE date::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
              )
            ORDER BY e.name`
         ),
@@ -359,12 +360,12 @@ router.get('/notifications', authMiddleware, async (req, res) => {
     const [dueTodayRes, overdueRes, assignedRes, attCheckRes] = await Promise.all([
       db.query(
         `SELECT task_id, work_name, legal_name, business_name, client_id, due_date, status, priority, assigned_to_name, created_by_name
-         FROM tasks WHERE assigned_to_id=$1 AND due_date::date=CURRENT_DATE AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY priority DESC`,
+         FROM tasks WHERE assigned_to_id=$1 AND due_date::date=(NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY priority DESC`,
         [emp_id]
       ),
       db.query(
         `SELECT task_id, work_name, legal_name, business_name, client_id, due_date, status, priority, created_by_name
-         FROM tasks WHERE assigned_to_id=$1 AND due_date < CURRENT_DATE AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY due_date ASC LIMIT 20`,
+         FROM tasks WHERE assigned_to_id=$1 AND due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND status NOT IN ('Completed','Cancelled') AND active_flag=true ORDER BY due_date ASC LIMIT 20`,
         [emp_id]
       ),
       db.query(
@@ -373,7 +374,7 @@ router.get('/notifications', authMiddleware, async (req, res) => {
         [emp_id]
       ),
       db.query(
-        `SELECT COUNT(*) FROM attendance_log WHERE emp_id=$1 AND date::date=CURRENT_DATE`,
+        `SELECT COUNT(*) FROM attendance_log WHERE emp_id=$1 AND date::date=(NOW() AT TIME ZONE 'Asia/Kolkata')::date`,
         [emp_id]
       ),
     ]);
@@ -672,14 +673,11 @@ router.post('/', authMiddleware, async (req, res) => {
   } = req.body;
   if (!work_name) return res.status(400).json({ success: false, message: 'Work name required' });
   if (!due_date) return res.status(400).json({ success: false, message: 'Due date required' });
-  const now = nowIST();
-  const dateKey = now.toISOString().split('T')[0].replace(/-/g, '');
+  const now = new Date(); // real time; the id carries the IST date (utils/taskIds.js)
   const conn = await db.pool.connect();
   try {
     await conn.query('BEGIN');
-    const cnt = await conn.query(`SELECT COUNT(*) FROM tasks WHERE created_at::date = CURRENT_DATE`);
-    const seq = String(parseInt(cnt.rows[0].count) + 1).padStart(3, '0');
-    const taskId = `TSK${orgTaskPrefix(req.user)}-${dateKey}-${seq}`;
+    const taskId = await taskIds.nextTaskId(conn, req.user);
     const isSelf = !assigned_to_id || assigned_to_id === emp_id;
     const toId = assigned_to_id || emp_id;
     const toName = assigned_to_name || formal_name || name;

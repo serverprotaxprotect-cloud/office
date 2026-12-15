@@ -1,3 +1,4 @@
+const taskIds = require('../utils/taskIds');
 const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
 const { resolveWorkClassification } = require('./workClassificationService');
@@ -574,16 +575,7 @@ async function findEmployee(conn, empId) {
 }
 
 async function nextTaskId(conn, actor) {
-  const dateKey = nowIST().toISOString().slice(0, 10).replace(/-/g, '');
-  const countRes = await conn.query(`SELECT COUNT(*) FROM tasks WHERE created_at::date = CURRENT_DATE`);
-  const base = parseInt(countRes.rows[0].count, 10) + 1;
-  const prefix = orgTaskPrefix(actor);
-  for (let offset = 0; offset < 20; offset += 1) {
-    const taskId = `TSK${prefix}-${dateKey}-${String(base + offset).padStart(3, '0')}`;
-    const exists = await conn.query('SELECT 1 FROM tasks WHERE task_id=$1', [taskId]);
-    if (!exists.rows.length) return taskId;
-  }
-  return `TSK${prefix}-${dateKey}-${uuidv4().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+  return taskIds.nextTaskId(conn, actor);
 }
 
 async function createTaskForRecord(conn, record, actor) {
@@ -609,7 +601,7 @@ async function createTaskForRecord(conn, record, actor) {
       ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'Pending',$14,$15,$16,'Not Applicable',true,$17,$18,$19,$20,$21)`,
     [
       taskId,
-      nowIST(),
+      new Date(), // real time (tasks.created_at)
       createdById,
       createdByName,
       record.assigned_to_id,
@@ -1679,7 +1671,7 @@ async function createTaskForKyc(conn, kyc, actor) {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'Medium','Pending',$13,$14,'Not Applicable',true,$15,$16,$17,$18,$19)`,
     [
       taskId,
-      nowIST(),
+      new Date(), // real time (tasks.created_at)
       createdById,
       createdByName,
       kyc.assigned_to_id,

@@ -1,3 +1,4 @@
+const taskIds = require('../utils/taskIds');
 // Work Flow (Stages): a big piece of work (AOC-4, MGT-7, an incorporation ...) is done in
 // stages, often by different people. A "work flow" lists those stages for a work name.
 // When a task with that work name is created, every stage becomes its own task (a "stage
@@ -194,25 +195,15 @@ async function findFlowForWork(conn, organizationId, workName) {
   return flows.find((f) => f.enabled && f.stages.length && f.work_names.some((w) => w.toLowerCase() === name)) || null;
 }
 
-// Same id format as routes/tasks.js (TSK<org>-<yyyymmdd>-<seq>).
-async function nextTaskId(conn, user, nowIST) {
-  const prefix = String(user.organization_code || 'ORG').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 8) || 'ORG';
-  const dateKey = nowIST.toISOString().split('T')[0].replace(/-/g, '');
-  const cnt = await conn.query(`SELECT COUNT(*) FROM tasks WHERE created_at::date = CURRENT_DATE`);
-  let n = parseInt(cnt.rows[0].count, 10) + 1;
-  // Guard against an id already taken (deleted rows / clock edge).
-  for (;;) {
-    const id = `TSK${prefix}-${dateKey}-${String(n).padStart(3, '0')}`;
-    const dup = await conn.query(`SELECT 1 FROM tasks WHERE task_id=$1`, [id]);
-    if (!dup.rows.length) return id;
-    n += 1;
-  }
+// Same id format as routes/tasks.js (TSK<org>-<yyyymmdd>-<seq>), see utils/taskIds.js.
+async function nextTaskId(conn, user) {
+  return taskIds.nextTaskId(conn, user);
 }
 
 // Creates one stage task under the job (parent task row). Runs inside the caller's transaction.
 async function createStageTask(conn, user, parent, stage, opts) {
-  const nowIST = new Date(Date.now() + 5.5 * 3600 * 1000);
-  const taskId = await nextTaskId(conn, user, nowIST);
+  const createdAt = new Date(); // real time (tasks.created_at)
+  const taskId = await nextTaskId(conn, user);
   const toId = opts.assigned_to_id || parent.assigned_to_id;
   const toName = opts.assigned_to_name || parent.assigned_to_name;
   const byName = user.formal_name || user.name;
@@ -221,7 +212,7 @@ async function createStageTask(conn, user, parent, stage, opts) {
   await conn.query(
     `INSERT INTO tasks (task_id,created_at,created_by_id,created_by_name,assigned_to_id,assigned_to_name,client_id,agent_id,agent_name,legal_name,business_name,mobile_number,email_id,drive_link,work_name,work_description,priority,status,due_date,internal_remark,self_assigned,billing_status,active_flag,work_name_id,work_category,grouping_name,department,is_custom_work)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'Pending',$18,$19,$20,'Not Applicable',true,NULL,$21,$22,$23,false)`,
-    [taskId, nowIST, user.emp_id, byName, toId, toName, parent.client_id, parent.agent_id, parent.agent_name,
+    [taskId, createdAt, user.emp_id, byName, toId, toName, parent.client_id, parent.agent_id, parent.agent_name,
       parent.legal_name, parent.business_name, parent.mobile_number, parent.email_id, parent.drive_link,
       clean(stage.stage_name, 250), desc, parent.priority || 'Medium', opts.due_date || parent.due_date || null,
       `Stage of job ${parent.task_id}`, toId === user.emp_id,
@@ -341,7 +332,7 @@ async function stagesOf(conn, parentTaskId) {
     `SELECT l.child_task_id AS task_id, l.seq, l.stage_name, l.is_extra, l.created_by_name,
             t.assigned_to_id, t.assigned_to_name, t.status, t.due_date, t.completion_date, t.completion_remark,
             t.internal_remark, t.last_updated_at,
-            CASE WHEN t.due_date < CURRENT_DATE AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END AS is_overdue
+            CASE WHEN t.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END AS is_overdue
        FROM task_stage_links l
        JOIN tasks t ON t.task_id = l.child_task_id AND t.active_flag = true
       WHERE l.parent_task_id=$1
@@ -413,7 +404,7 @@ async function tracker(organizationId, flowId) {
   const names = flow.work_names.map((w) => w.toLowerCase());
   const jobs = await db.query(
     `SELECT t.task_id, t.client_id, t.legal_name, t.business_name, t.work_name, t.assigned_to_name, t.status, t.due_date,
-            CASE WHEN t.due_date < CURRENT_DATE AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END AS is_overdue
+            CASE WHEN t.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END AS is_overdue
        FROM tasks t
       WHERE t.active_flag=true AND lower(t.work_name) = ANY($1)
         AND EXISTS (SELECT 1 FROM task_stage_links l WHERE l.parent_task_id=t.task_id)

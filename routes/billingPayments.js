@@ -1,3 +1,4 @@
+const taskIds = require('../utils/taskIds');
 const express = require('express');
 const multer = require('multer');
 const db = require('../db');
@@ -105,13 +106,7 @@ async function createPayTask(conn, req, p, amount) {
   const today = ist.toISOString().slice(0, 10);
   const dateKey = today.replace(/-/g, '');
   const prefix = String(req.user.organization_code || 'ORG').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 8) || 'ORG';
-  let n = parseInt((await conn.query(`SELECT COUNT(*) FROM tasks WHERE created_at::date = CURRENT_DATE`)).rows[0].count, 10) + 1;
-  let taskId;
-  for (;;) {
-    taskId = `TSK${prefix}-${dateKey}-${String(n).padStart(3, '0')}`;
-    if (!(await conn.query(`SELECT 1 FROM tasks WHERE task_id=$1`, [taskId])).rows.length) break;
-    n++;
-  }
+  const taskId = await taskIds.nextTaskId(conn, req.user);
   const due = p.needed_by ? new Date(p.needed_by).toISOString().slice(0, 10) : today;
   const workName = `Make payment ${p.request_no}: ${p.purpose}`;
   const desc = [`Pay Rs ${Number(amount).toLocaleString('en-IN')} to ${p.payee || 'the payee'}`, p.client_name ? `for ${p.client_name}` : null,
@@ -119,7 +114,7 @@ async function createPayTask(conn, req, p, amount) {
   await conn.query(
     `INSERT INTO tasks (task_id,created_at,created_by_id,created_by_name,assigned_to_id,assigned_to_name,client_id,work_name,work_description,priority,status,due_date,fees_applicable,self_assigned,billing_status,active_flag,department,is_custom_work)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'High','Pending',$10::date,'No',false,'Not Applicable',true,'Internal Office',false)`,
-    [taskId, ist, req.bill.id, req.bill.name, p.requested_by_id, p.requested_by_name, p.client_id || null, workName, desc, due]);
+    [taskId, new Date(), req.bill.id, req.bill.name, p.requested_by_id, p.requested_by_name, p.client_id || null, workName, desc, due]);
   await conn.query(
     `INSERT INTO task_history (log_id,task_id,action,new_status,new_assigned_to,new_due_date,updated_by_id,updated_by_name,updated_at,remark)
      VALUES ($1,$2,'Created','Pending',$3,$4::date,$5,$6,NOW(),$7)`,

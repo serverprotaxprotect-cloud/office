@@ -81,7 +81,7 @@ const REPORTS = {
       const r = await db.query(
         `SELECT COALESCE(NULLIF(c.legal_name,''), NULLIF(c.business_name,''), t.legal_name, t.business_name, t.client_id) AS client, t.work_name, t.task_id, t.status, t.assigned_to_name,
                 to_char(t.completion_date,'YYYY-MM-DD') AS completed, to_char(t.due_date,'YYYY-MM-DD') AS due, ${TASK_AMOUNT} AS amount,
-                (CURRENT_DATE - COALESCE(t.completion_date, t.due_date, t.created_at::date)) AS days
+                (CURRENT_DATE - COALESCE(t.completion_date, t.due_date, (t.created_at AT TIME ZONE 'Asia/Kolkata')::date)) AS days
            ${WORK_FROM} WHERE ${conds.join(' AND ')} ORDER BY client, days DESC LIMIT 5000`, params);
       return { columns: ['Client', 'Work', 'Task ID', 'Status', 'Assigned to', 'Completed on', 'Due on', 'Amount', 'Days since'],
         rows: r.rows.map(x => [x.client, x.work_name, x.task_id, x.status, x.assigned_to_name, x.completed, x.due, Number(x.amount), x.days]) };
