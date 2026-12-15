@@ -243,7 +243,7 @@ async function createStageTask(conn, user, parent, stage, opts) {
 
 // link: optional { <stage seq>: <existing task id> } - an existing task (e.g. attachments already
 // made as a separate task) becomes that stage instead of a new stage task.
-async function applyFlow(conn, user, parent, flow, link) {
+async function applyFlow(conn, user, parent, flow, link, opts = {}) {
   const existing = await conn.query(`SELECT COUNT(*)::int AS n FROM task_stage_links WHERE parent_task_id=$1 AND is_extra=false`, [parent.task_id]);
   if (existing.rows[0].n > 0) {
     const err = new Error('Is task par stages pehle se lage hain.');
@@ -259,7 +259,8 @@ async function applyFlow(conn, user, parent, flow, link) {
       if (!t.rows.length || existingId === parent.task_id) {
         const err = new Error(`Stage ${s.seq}: task ${existingId} nahi mila`); err.statusCode = 400; throw err;
       }
-      const used = await conn.query(`SELECT 1 FROM task_stage_links WHERE child_task_id=$1 OR parent_task_id=$1 LIMIT 1`, [existingId]);
+      const used = await conn.query(`SELECT 1 FROM task_stage_links WHERE child_task_id=$1 LIMIT 1`, [existingId]);
+      if (!used.rows.length && await isAncestor(conn, existingId, parent.task_id)) { const err = new Error(`Task ${existingId}: loop`); err.statusCode = 400; throw err; }
       if (used.rows.length) { const err = new Error(`Task ${existingId} pehle se kisi job se juda hai`); err.statusCode = 409; throw err; }
       await conn.query(
         `INSERT INTO task_stage_links (organization_id, parent_task_id, child_task_id, seq, stage_name, flow_id, is_extra, created_by_name)
@@ -268,11 +269,71 @@ async function applyFlow(conn, user, parent, flow, link) {
       out.push({ task_id: existingId, stage_name: s.stage_name, linked: true, assigned_to_id: t.rows[0].assigned_to_id, assigned_to_name: t.rows[0].assigned_to_name });
       continue;
     }
-    out.push(await createStageTask(conn, user, parent, {
+    const made = await createStageTask(conn, user, parent, {
       ...s, flow_id: flow.id, label: `Stage ${s.seq}/${total}: ${s.stage_name}`,
-    }, {}));
+    }, {});
+    out.push(made);
+    if (!opts.depth) await makeSubJob(conn, user, parent, flow, made, opts);
   }
   return out;
+}
+
+// A stage that is itself a flow's work (Annual Filing > "AOC-4 Filing") becomes a sub-job: it takes
+// the master work name, is linked to the company's compliance record for the financial year when it
+// can be (opts.financial_year), and gets that flow's own stages.
+async function makeSubJob(conn, user, parent, flow, made, opts) {
+  let name = made.stage_name;
+  let company = null;
+  if (parent.client_id) {
+    const c = await conn.query(`SELECT cin, company_name FROM companies WHERE client_id=$1 ORDER BY id LIMIT 2`, [parent.client_id]);
+    if (c.rows.length === 1) company = c.rows[0];
+  }
+  if (/^MGT-7\s*\/\s*MGT-7A/i.test(name)) {
+    // Section 8 / public / producer companies file MGT-7; other (small, OPC) companies MGT-7A.
+    const big = company && (/NPL|PLC/i.test(company.cin || '') || /PRODUCER/i.test(company.company_name || ''));
+    name = big ? 'MGT-7 Filing' : 'MGT-7A Filing';
+  }
+  const flows = await listFlows(conn, user.organization_id);
+  const sub = flows.find((f) => f.enabled && String(f.id) !== String(flow.id) && f.stages.length &&
+    f.work_names.some((w) => w.toLowerCase() === name.toLowerCase()));
+  if (!sub) return;
+  const master = await conn.query(
+    `SELECT id, work_category, grouping_name, department FROM work_names WHERE lower(name)=lower($1) ORDER BY organization_id NULLS FIRST, id LIMIT 1`, [name]);
+  const m = master.rows[0] || {};
+  await conn.query(
+    `UPDATE tasks SET work_name=$1, work_name_id=$2, work_category=COALESCE($3,work_category), grouping_name=COALESCE($4,grouping_name), department=COALESCE($5,department) WHERE task_id=$6`,
+    [name, m.id || null, m.work_category || null, m.grouping_name || null, m.department || null, made.task_id]);
+  await conn.query(`UPDATE task_stage_links SET stage_name=$1 WHERE child_task_id=$2`, [name, made.task_id]);
+  made.stage_name = name;
+  if (company && opts.financial_year) {
+    await conn.query('SAVEPOINT wf_sub_link');
+    try {
+      const { prepareModuleLink } = require('./taskLinkingService');
+      const linked = await prepareModuleLink(conn, user, {
+        client_id: parent.client_id, work_name: name, work_name_id: m.id || null, due_date: parent.due_date,
+        assigned_to_id: made.assigned_to_id, assigned_to_name: made.assigned_to_name,
+        module_link: { confirmed: true, cin: company.cin, financial_year: opts.financial_year },
+      }, made.task_id);
+      if (linked) made.module_link = linked.label;
+      await conn.query('RELEASE SAVEPOINT wf_sub_link');
+    } catch (err) {
+      await conn.query('ROLLBACK TO SAVEPOINT wf_sub_link');
+      made.module_link_error = err.message;
+    }
+  }
+  const row = (await conn.query('SELECT * FROM tasks WHERE task_id=$1', [made.task_id])).rows[0];
+  made.stages = await applyFlow(conn, user, row, sub, null, { depth: 1 });
+}
+
+// true when `ancestorId` is `taskId` itself or sits above it in the job chain.
+async function isAncestor(conn, ancestorId, taskId) {
+  let cur = taskId;
+  for (let i = 0; i < 8 && cur; i++) {
+    if (cur === ancestorId) return true;
+    const r = await (conn || db).query(`SELECT parent_task_id FROM task_stage_links WHERE child_task_id=$1 LIMIT 1`, [cur]);
+    cur = r.rows[0]?.parent_task_id || null;
+  }
+  return false;
 }
 
 async function stagesOf(conn, parentTaskId) {
@@ -341,7 +402,34 @@ async function decorateTasks(rows) {
   return rows;
 }
 
+// Tracker: every job of a flow with its stages; a stage that is a sub-job carries its own progress.
+async function tracker(organizationId, flowId) {
+  await ensureDefaults(null, organizationId);
+  const flows = await listFlows(null, organizationId);
+  const flow = flows.find((f) => String(f.id) === String(flowId))
+    || flows.find((f) => /annual filing/i.test(f.name)) || flows[0] || null;
+  const list = flows.map((f) => ({ id: f.id, name: f.name }));
+  if (!flow) return { flow: null, flows: list, jobs: [] };
+  const names = flow.work_names.map((w) => w.toLowerCase());
+  const jobs = await db.query(
+    `SELECT t.task_id, t.client_id, t.legal_name, t.business_name, t.work_name, t.assigned_to_name, t.status, t.due_date,
+            CASE WHEN t.due_date < CURRENT_DATE AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END AS is_overdue
+       FROM tasks t
+      WHERE t.active_flag=true AND lower(t.work_name) = ANY($1)
+        AND EXISTS (SELECT 1 FROM task_stage_links l WHERE l.parent_task_id=t.task_id)
+      ORDER BY CASE WHEN t.status IN ('Completed','Cancelled') THEN 1 ELSE 0 END, COALESCE(t.legal_name,t.business_name)
+      LIMIT 500`, [names]);
+  const out = [];
+  for (const j of jobs.rows) {
+    const stages = await stagesOf(null, j.task_id);
+    await decorateTasks(stages);
+    out.push({ ...j, stages });
+  }
+  return { flow, flows: list, jobs: out };
+}
+
 module.exports = {
+  tracker,
   STATEMENTS, DEFAULT_FLOWS, ensureTables, ensureDefaults, listFlows, findFlowForWork,
-  applyFlow, createStageTask, stagesOf, parentOf, decorateTasks, clean, splitNames,
+  applyFlow, createStageTask, stagesOf, parentOf, isAncestor, decorateTasks, clean, splitNames,
 };

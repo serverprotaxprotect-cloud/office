@@ -76,6 +76,17 @@ async function saveFlow(req, res, flowId) {
   } finally { conn.release(); }
 }
 
+router.get('/tracker', authMiddleware, async (req, res) => {
+  if (!isAdminView(req.user)) return res.status(403).json({ success: false, message: 'Access denied' });
+  try {
+    const data = await workFlow.tracker(req.user.organization_id, req.query.flow_id);
+    res.json({ success: true, ...data });
+  } catch (err) {
+    console.error('[work flows] tracker:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 router.post('/', authMiddleware, (req, res) => saveFlow(req, res, null));
 router.put('/:id', authMiddleware, (req, res) => saveFlow(req, res, req.params.id));
 

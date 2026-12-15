@@ -2394,7 +2394,7 @@
 <script src="/assets/address-autocomplete.js"></script>
 <script src="/assets/auth-session.js"></script>
 <script src="/assets/claude-desk.js?v=20261215-1"></script>
-<script src="/assets/work-flow.js?v=20261215-2"></script>
+<script src="/assets/work-flow.js?v=20261215-3"></script>
 <script src="/assets/payment-request.js"></script>
 <script>
 // ── Auth & RBAC ───────────────────────────────────────────────
@@ -3705,14 +3705,14 @@ async function loadTasks(view) {
   const showCreatedBy = view === 'my';
   // Work Flow: a job's stages fold under the job row (WF.group); "Stages alag dikhao" turns it off.
   const wfRows = window.WF ? WF.group(data.tasks, tb) : data.tasks.map(t => ({ t }));
-  tb.innerHTML = wfRows.map(({ t, child, kids }) => {
+  tb.innerHTML = wfRows.map(({ t, child, kids, depth }) => {
     const client = t.legal_name || t.business_name || t.client_id || '--';
     const isOverdue = t.is_overdue;
     const taskId = jsArg(t.task_id);
     const canComplete = !['Completed','Cancelled'].includes(t.status);
     return `
-      <tr${isOverdue && !child ? ' class="overdue-row"' : ''}${child ? ` data-wf-parent="${h(t.parent_task_id)}" class="wf-child${isOverdue ? ' overdue-row' : ''}" style="display:none"` : ''}>
-        <td><small style="color:#64748b">${child ? '&nbsp;&nbsp;&#8627; ' : ''}${t.task_id}</small></td>
+      <tr data-wf-id="${h(t.task_id)}"${isOverdue && !child ? ' class="overdue-row"' : ''}${child ? ` data-wf-parent="${h(t.parent_task_id)}" class="wf-child${isOverdue ? ' overdue-row' : ''}" style="display:none"` : ''}>
+        <td><small style="color:#64748b">${child ? '&nbsp;&nbsp;&nbsp;'.repeat(depth || 1) + '&#8627; ' : ''}${t.task_id}</small></td>
         <td title="${t.client_id||''}">${client.substring(0,26)}</td>
         <td>${(t.work_name||'--').substring(0,28)}${window.WF ? WF.badge(t, kids, child) : ''}</td>
         <td>${deptBadge(t)}</td>

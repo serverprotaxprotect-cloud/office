@@ -144,6 +144,7 @@
   const isFlat = () => { try { return localStorage.getItem(FLAT_KEY) === '1'; } catch (e) { return false; } };
 
   // Rows in display order: a job, then its stages that are in the same list (hidden until opened).
+  // A stage can itself be a job (Annual Filing > AOC-4 Filing > its stages): it nests one level deeper.
   // A stage whose job is not in this list (it was passed to this person) stays a normal row.
   function group(tasks, tb) {
     addSwitch(tb);
@@ -151,18 +152,25 @@
     const ids = new Set(tasks.map((t) => t.task_id));
     const kids = new Map();
     for (const t of tasks) {
-      if (t.parent_task_id && ids.has(t.parent_task_id)) {
+      if (t.parent_task_id && ids.has(t.parent_task_id) && t.parent_task_id !== t.task_id) {
         if (!kids.has(t.parent_task_id)) kids.set(t.parent_task_id, []);
         kids.get(t.parent_task_id).push(t);
       }
     }
     const out = [];
+    const seen = new Set();
+    const emit = (t, depth) => {
+      if (seen.has(t.task_id) || depth > 5) return;
+      seen.add(t.task_id);
+      const k = kids.get(t.task_id) || [];
+      out.push({ t, kids: k.length, child: depth > 0, depth });
+      for (const c of k) emit(c, depth + 1);
+    };
     for (const t of tasks) {
       if (t.parent_task_id && ids.has(t.parent_task_id)) continue;
-      const k = kids.get(t.task_id) || [];
-      out.push({ t, kids: k.length });
-      for (const c of k) out.push({ t: c, child: true });
+      emit(t, 0);
     }
+    for (const t of tasks) if (!seen.has(t.task_id)) emit(t, 0); // safety: nothing is ever dropped
     return out;
   }
 
@@ -182,15 +190,27 @@
 
   function toggle(btn, jobId) {
     const tbody = btn.closest('tbody');
-    const rows = tbody ? tbody.querySelectorAll(`tr[data-wf-parent="${CSS.escape(jobId)}"]`) : [];
+    if (!tbody) return;
     const open = btn.dataset.open !== '1';
-    rows.forEach((r) => { r.style.display = open ? '' : 'none'; });
+    const direct = tbody.querySelectorAll(`tr[data-wf-parent="${CSS.escape(jobId)}"]`);
+    if (open) {
+      direct.forEach((r) => { r.style.display = ''; });
+    } else {
+      // Closing hides every level below, and folds any sub-job that was open.
+      const hide = (id) => tbody.querySelectorAll(`tr[data-wf-parent="${CSS.escape(id)}"]`).forEach((r) => {
+        r.style.display = 'none';
+        const b = r.querySelector('button[data-open="1"]');
+        if (b) { b.dataset.open = '0'; b.innerHTML = '&#9656; ' + b.dataset.label; }
+        if (r.dataset.wfId) hide(r.dataset.wfId);
+      });
+      hide(jobId);
+    }
     btn.dataset.open = open ? '1' : '0';
     btn.innerHTML = (open ? '&#9662;' : '&#9656;') + ' ' + btn.dataset.label;
   }
 
   function badge(t, kids, child) {
-    if (child) return '';
+    if (child && !t.job_total) return '';
     if (t.job_total) {
       const now = t.current_stage ? ` &middot; Abhi: ${esc(t.current_stage)}${t.current_stage_with ? ' (' + esc(t.current_stage_with) + ')' : ''}` : ' &middot; Saare stages ho gaye';
       const label = `${kids} stage${kids === 1 ? '' : 's'}`;
@@ -221,13 +241,70 @@
     panel.innerHTML = `<div class="page-title"><span>Work Flows <small>Kaunsa kaam kin stages mein hota hai. Ye work name assign hote hi har stage ka alag task ban jata hai.</small></span>
       <span><button class="btn-sm btn-view" onclick="WF.newFlow()">+ Naya Flow</button></span></div><div id="wfmList">Loading...</div>`;
     dash.parentElement.appendChild(panel);
+    // Tracker: every job of a flow (e.g. Annual Filing) as one row, stage by stage.
+    const sbt = document.createElement('div');
+    sbt.className = 'sb-item';
+    sbt.id = 'sb-wftracker';
+    sbt.innerHTML = '<span class="ic">&#128203;</span>Filing Tracker';
+    sbt.onclick = () => window.showPanel('wftracker');
+    sb.insertAdjacentElement('afterend', sbt);
+    const tp = document.createElement('div');
+    tp.className = 'panel';
+    tp.id = 'panel-wftracker';
+    tp.innerHTML = `<div class="page-title"><span>Filing Tracker <small>Har company ka kaam, stage by stage. Hara = ho gaya, laal = due date nikal gayi.</small></span>
+      <span><select id="wftFlow" onchange="WF.loadTracker(this.value)" style="padding:6px 8px;border-radius:6px;border:1px solid #cbd5e1"></select>
+      <input id="wftSearch" placeholder="Company dhundho" oninput="WF.filterTracker(this.value)" style="padding:6px 8px;border-radius:6px;border:1px solid #cbd5e1"></span></div>
+      <div id="wftBody" style="overflow:auto">Loading...</div>`;
+    dash.parentElement.appendChild(tp);
     const original = window.showPanel;
     if (typeof original === 'function') {
       window.showPanel = function (name) {
         original.apply(this, arguments);
         if (name === 'workflows') loadMaster();
+        if (name === 'wftracker') loadTracker(document.getElementById('wftFlow').value || '');
       };
     }
+  }
+
+  function cell(s) {
+    if (!s) return '<td style="color:#cbd5e1">--</td>';
+    const done = s.status === 'Completed';
+    const cancelled = s.status === 'Cancelled';
+    const sub = s.job_total ? `<br><small>${s.job_done || 0}/${s.job_total} stages${s.current_stage ? ' &middot; ' + esc(s.current_stage) : ''}</small>` : '';
+    const color = done ? '#dcfce7' : cancelled ? '#f1f5f9' : s.is_overdue ? '#fee2e2' : '#fff';
+    return `<td style="background:${color};cursor:pointer;min-width:110px" title="${esc(s.stage_name)}" onclick="viewTask('${jsq(s.task_id)}')">
+      ${done ? '&#10004; ' : ''}<b>${esc(s.status)}</b><br><small>${esc(s.assigned_to_name || '')}${!done && s.due_date ? ' &middot; ' + fmtDate(s.due_date) : ''}</small>${sub}</td>`;
+  }
+
+  async function loadTracker(flowId) {
+    const body = document.getElementById('wftBody');
+    body.innerHTML = 'Loading...';
+    try {
+      const d = await call('/work-flows/tracker' + (flowId ? '?flow_id=' + encodeURIComponent(flowId) : ''));
+      const sel = document.getElementById('wftFlow');
+      sel.innerHTML = (d.flows || []).map((f) => `<option value="${esc(f.id)}"${d.flow && String(f.id) === String(d.flow.id) ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
+      if (!d.flow) { body.innerHTML = 'Koi flow nahi.'; return; }
+      const cols = d.flow.stages;
+      const done = d.jobs.filter((j) => j.status === 'Completed').length;
+      body.innerHTML = `<div style="font-size:12.5px;margin:0 0 8px;color:#475569">${d.jobs.length} jobs &middot; ${done} complete &middot; ${d.jobs.length - done} baaki</div>
+        <table class="wf-tbl" style="background:#fff"><thead><tr><th>Company</th><th>Job</th>${cols.map((c) => `<th>${esc(c.stage_name)}</th>`).join('')}<th>Extra</th></tr></thead><tbody>
+        ${d.jobs.map((j) => {
+          const bySeq = new Map(j.stages.filter((s) => !s.is_extra).map((s) => [Number(s.seq), s]));
+          const extra = j.stages.filter((s) => s.is_extra || !cols.some((c) => Number(c.seq) === Number(s.seq)));
+          const name = j.legal_name || j.business_name || j.client_id || '--';
+          return `<tr class="wft-row" data-name="${esc(name.toLowerCase())}"><td><b>${esc(name)}</b><br><small>${esc(j.client_id || '')}</small></td>
+            <td style="cursor:pointer" onclick="viewTask('${jsq(j.task_id)}')"><b>${esc(j.status)}</b><br><small>${esc(j.assigned_to_name || '')} &middot; ${esc(j.task_id)}</small></td>
+            ${cols.map((c) => cell(bySeq.get(Number(c.seq)))).join('')}
+            <td>${extra.map((s) => `<small style="cursor:pointer" onclick="viewTask('${jsq(s.task_id)}')">${s.status === 'Completed' ? '&#10004;' : '&#9711;'} ${esc(s.stage_name)}</small>`).join('<br>') || ''}</td></tr>`;
+        }).join('')}</tbody></table>`;
+      const q = document.getElementById('wftSearch').value;
+      if (q) filterTracker(q);
+    } catch (e) { body.innerHTML = esc(e.message); }
+  }
+
+  function filterTracker(q) {
+    const v = String(q || '').toLowerCase().trim();
+    document.querySelectorAll('#wftBody .wft-row').forEach((r) => { r.style.display = !v || r.dataset.name.includes(v) ? '' : 'none'; });
   }
 
   const stagesText = (st) => st.map((s) => s.stage_name + (s.department ? ' | ' + s.department + (s.grouping_name ? ' | ' + s.grouping_name : '') : '')).join('\n');
@@ -274,7 +351,7 @@
     } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
   }
 
-  window.WF = { renderJob, addSubtask, applyFlow, badge, group, toggle, newFlow, saveFlow };
+  window.WF = { renderJob, addSubtask, applyFlow, badge, group, toggle, newFlow, saveFlow, loadTracker, filterTracker };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(setupMasterPage, 800));
   else setTimeout(setupMasterPage, 800);
 })();

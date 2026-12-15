@@ -545,13 +545,12 @@ router.post('/:id/apply-flow', authMiddleware, async (req, res) => {
     const parent = await loadTaskForUpdate(conn, req.params.id);
     if (!canManageJob(req.user, parent)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
     if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('Task band ho chuka hai'); e.statusCode = 400; throw e; }
-    if (await workFlow.parentOf(conn, parent.task_id)) { const e = new Error('Ye khud ek stage task hai'); e.statusCode = 400; throw e; }
     const flows = await workFlow.listFlows(conn, req.user.organization_id);
     const flow = req.body.flow_id
       ? flows.find(f => String(f.id) === String(req.body.flow_id) && f.enabled)
       : await workFlow.findFlowForWork(conn, req.user.organization_id, parent.work_name);
     if (!flow || !flow.stages.length) { const e = new Error('Is work ke liye koi Work Flow nahi mila'); e.statusCode = 404; throw e; }
-    const created = await workFlow.applyFlow(conn, req.user, parent, flow, req.body.link || null);
+    const created = await workFlow.applyFlow(conn, req.user, parent, flow, req.body.link || null, { financial_year: req.body.financial_year || null });
     await conn.query('COMMIT');
     res.json({ success: true, message: `${created.length} stages bane`, stages: created });
   } catch (err) {
@@ -572,7 +571,6 @@ router.post('/:id/subtasks', authMiddleware, async (req, res) => {
     const parent = await loadTaskForUpdate(conn, req.params.id);
     if (!canManageJob(req.user, parent)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
     if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('Task band ho chuka hai'); e.statusCode = 400; throw e; }
-    if (await workFlow.parentOf(conn, parent.task_id)) { const e = new Error('Stage task ke andar sub-task nahi, main job mein jodo'); e.statusCode = 400; throw e; }
     let assignee = null;
     if (req.body.assigned_to_id) {
       const e = await conn.query(`SELECT emp_id, formal_name, name FROM emplist WHERE emp_id=$1 AND status='Active'`, [req.body.assigned_to_id]);
@@ -611,10 +609,12 @@ router.post('/:id/link-stage', authMiddleware, async (req, res) => {
     const parent = await loadTaskForUpdate(conn, req.params.id);
     const child = await loadTaskForUpdate(conn, childId);
     if (child.task_id === parent.task_id) { const e = new Error('Same task'); e.statusCode = 400; throw e; }
-    if (await workFlow.parentOf(conn, parent.task_id)) { const e = new Error('Parent khud ek stage task hai'); e.statusCode = 400; throw e; }
-    if (await workFlow.parentOf(conn, child.task_id)) { const e = new Error('Ye task pehle se kisi job ka stage hai'); e.statusCode = 409; throw e; }
-    const kids = await conn.query(`SELECT 1 FROM task_stage_links WHERE parent_task_id=$1 LIMIT 1`, [child.task_id]);
-    if (kids.rows.length) { const e = new Error('Is task ke apne stages hain'); e.statusCode = 400; throw e; }
+    // A job may hold sub-jobs (e.g. Annual Filing > AOC-4 Filing > its stages), but never itself.
+    if (await workFlow.isAncestor(conn, child.task_id, parent.task_id)) { const e = new Error('Ye link ghoom ke wapas aa jayega (loop)'); e.statusCode = 400; throw e; }
+    const current = await workFlow.parentOf(conn, child.task_id);
+    if (current && current.parent_task_id === parent.task_id) { const e = new Error('Ye task pehle se isi job ka stage hai'); e.statusCode = 409; throw e; }
+    if (current && !req.body.move) { const e = new Error(`Ye task pehle se job ${current.parent_task_id} ka stage hai (move:true se yahan laao)`); e.statusCode = 409; throw e; }
+    if (current) await conn.query(`DELETE FROM task_stage_links WHERE child_task_id=$1`, [child.task_id]);
     const max = await conn.query(`SELECT COALESCE(MAX(seq),0)::int AS m FROM task_stage_links WHERE parent_task_id=$1`, [parent.task_id]);
     const seq = Number(req.body.seq) || max.rows[0].m + 1;
     await conn.query(
@@ -623,7 +623,7 @@ router.post('/:id/link-stage', authMiddleware, async (req, res) => {
       [req.user.organization_id, parent.task_id, child.task_id, seq, stageName || child.work_name || 'Stage', !req.body.seq, req.user.formal_name || req.user.name]
     );
     await conn.query('COMMIT');
-    res.json({ success: true, message: 'Stage jud gaya' });
+    res.json({ success: true, message: current ? `Stage ${current.parent_task_id} se yahan aa gaya` : 'Stage jud gaya' });
   } catch (err) {
     try { await conn.query('ROLLBACK'); } catch {}
     if (!err.statusCode) console.error('[work flow] link:', err);
@@ -725,7 +725,7 @@ router.post('/', authMiddleware, async (req, res) => {
       const flow = await workFlow.findFlowForWork(conn, req.user.organization_id, work_name);
       if (flow) {
         const parentRow = (await conn.query('SELECT * FROM tasks WHERE task_id=$1', [taskId])).rows[0];
-        stagesCreated = await workFlow.applyFlow(conn, req.user, parentRow, flow);
+        stagesCreated = await workFlow.applyFlow(conn, req.user, parentRow, flow, null, { financial_year: req.body.financial_year || null });
       }
     }
     await conn.query('COMMIT');
@@ -762,6 +762,48 @@ router.post('/', authMiddleware, async (req, res) => {
   }
 });
 
+// ── Work Flow: when the last open stage of a job is completed, the job completes too, and so on
+// upward (Annual Filing > AOC-4 Filing > stages). A job linked to a company compliance record
+// needs an SRN: it closes only when one is known (given with this update or already on the record).
+async function autoCloseJobs(conn, user, childTaskId, srnUdin) {
+  const closed = [];
+  let current = childTaskId;
+  for (let depth = 0; depth < 5; depth++) {
+    const link = await conn.query(`SELECT parent_task_id FROM task_stage_links WHERE child_task_id=$1 LIMIT 1`, [current]);
+    if (!link.rows.length) break;
+    const parentId = link.rows[0].parent_task_id;
+    const open = await conn.query(
+      `SELECT 1 FROM task_stage_links l JOIN tasks t ON t.task_id=l.child_task_id AND t.active_flag=true
+        WHERE l.parent_task_id=$1 AND t.status NOT IN ('Completed','Cancelled') LIMIT 1`, [parentId]);
+    if (open.rows.length) break;
+    const pr = await conn.query(`SELECT * FROM tasks WHERE task_id=$1 AND active_flag=true FOR UPDATE`, [parentId]);
+    const parent = pr.rows[0];
+    if (!parent || ['Completed', 'Cancelled'].includes(parent.status)) break;
+    const comp = await conn.query(`SELECT srn FROM company_compliance_records WHERE linked_task_id=$1 LIMIT 1`, [parentId]);
+    const srn = String(srnUdin || comp.rows[0]?.srn || '').trim();
+    if (comp.rows.length && !srn) break;
+    const remark = 'Saare stages complete (auto)' + (srn ? `. SRN/UDIN: ${srn}` : '');
+    await conn.query(
+      `UPDATE tasks SET status='Completed', completion_remark=COALESCE(completion_remark,$1), completion_date=COALESCE(completion_date,$2::date),
+              last_updated_at=NOW(), last_updated_by_id=$3, last_updated_by_name=$4 WHERE task_id=$5`,
+      [remark, todayIST(), user.emp_id, user.formal_name || user.name, parentId]);
+    await conn.query(
+      `INSERT INTO task_history (log_id,task_id,action,old_status,new_status,updated_by_id,updated_by_name,updated_at,remark)
+       VALUES ($1,$2,'Updated',$3,'Completed',$4,$5,NOW(),$6)`,
+      ['LOG_' + uuidv4().replace(/-/g,'').slice(0,10), parentId, parent.status, user.emp_id, user.formal_name || user.name, remark]);
+    const syncTask = { ...parent, status: parent.status };
+    await syncGSTForTaskStatus(conn, syncTask, 'Completed', user, remark);
+    await syncIncomeTaxForTaskStatus(conn, syncTask, 'Completed', user, remark);
+    await syncComplianceForTaskStatus(conn, syncTask, 'Completed', user, remark, srn || null);
+    await syncPFESICForTaskStatus(conn, syncTask, 'Completed', user, remark, srn || null);
+    await syncTrademarkForTaskStatus(conn, parentId, 'Completed', user);
+    closed.push(parentId);
+    current = parentId;
+    srnUdin = null; // an SRN belongs to the job it was given for, not to the jobs above it
+  }
+  return closed;
+}
+
 // ── PUT /api/tasks/:id (update) ───────────────────────────────
 router.put('/:id', authMiddleware, async (req, res) => {
   const { emp_id, name, formal_name } = req.user;
@@ -769,6 +811,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
   const { status, priority, due_date, assigned_to_id, assigned_to_name, internal_remark, client_pending_remark, completion_remark, next_followup_date, drive_link, professional_fees, challan_amount, other_expense, fees_applicable, srn_udin } = req.body;
   let old;
   let meaningfulChange = null;
+  let autoClosed = [];
   try {
     const conn = await db.pool.connect();
     try {
@@ -878,6 +921,9 @@ router.put('/:id', authMiddleware, async (req, res) => {
         );
         await syncTrademarkForTaskStatus(conn, old.task_id, status, req.user);
       }
+      if (status === 'Completed' && status !== old.status) {
+        autoClosed = await autoCloseJobs(conn, req.user, taskId, srn_udin);
+      }
       await conn.query('COMMIT');
     } catch (err) {
       await conn.query('ROLLBACK');
@@ -960,7 +1006,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
       } catch (wfErr) { console.error('[work flow] stage notify:', wfErr.message); }
     }
 
-    res.json({ success: true, message: 'Task updated!' });
+    res.json({ success: true, message: autoClosed.length ? `Task updated! Saare stages ho gaye, job ${autoClosed.join(', ')} bhi complete.` : 'Task updated!', auto_completed: autoClosed });
   } catch (err) {
     console.error(err);
     res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });
