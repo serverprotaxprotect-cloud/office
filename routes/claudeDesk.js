@@ -77,11 +77,16 @@ function lastWeekCounts() {
   return lastMonday >= CONTEST_START;
 }
 
-// weeksAgo 0 = this week, 1 = last week.
-async function weekPoints(org, weeksAgo = 0) {
+// Date helpers (IST, YYYY-MM-DD).
+function istToday() { return new Date(Date.now() + 19800000).toISOString().slice(0, 10); }
+function addDays(d, n) { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+function mondayOf(d) { const x = new Date(d + 'T00:00:00Z'); return addDays(d, -((x.getUTCDay() + 6) % 7)); }
+function monthStart(d, monthsAgo = 0) { const x = new Date(d + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() - monthsAgo, 1)).toISOString().slice(0, 10); }
+
+// Points of every active employee between d0 (incl.) and d1 (excl.), IST dates.
+async function pointsBetween(org, d0, d1) {
   const r = await db.query(
-    `WITH wk AS (SELECT (date_trunc('week', (NOW() AT TIME ZONE 'Asia/Kolkata')))::date - 7 * $2::int AS d0,
-                        (date_trunc('week', (NOW() AT TIME ZONE 'Asia/Kolkata')))::date - 7 * $2::int + 7 AS d1),
+    `WITH wk AS (SELECT $2::date AS d0, $3::date AS d1),
      emp AS (SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist
                WHERE status='Active' AND emp_id NOT IN ('PTP-0001','PTP-0002') AND emp_id NOT ILIKE 'ZZ%'),
      upd AS (SELECT h.updated_by_id AS emp_id, COUNT(*)::int AS n
@@ -102,8 +107,36 @@ async function weekPoints(org, weeksAgo = 0) {
             COALESCE(done.on_time,0) AS completed_on_time, COALESCE(att.on_time_days,0) AS on_time_days, COALESCE(att.days,0) AS days,
             COALESCE(upd.n,0) + 3*COALESCE(done.n,0) + 2*COALESCE(att.on_time_days,0) AS points
        FROM emp LEFT JOIN upd USING (emp_id) LEFT JOIN done USING (emp_id) LEFT JOIN att USING (emp_id)
-      ORDER BY points DESC, name`, [ONTIME, weeksAgo]);
+      ORDER BY points DESC, name`, [ONTIME, d0, d1]);
   return r.rows;
+}
+
+// weeksAgo 0 = this week, 1 = last week.
+function weekPoints(org, weeksAgo = 0) {
+  const d0 = addDays(mondayOf(istToday()), -7 * weeksAgo);
+  return pointsBetween(org, d0, addDays(d0, 7));
+}
+// monthsAgo 0 = this month, 1 = last month (never before the contest started).
+function monthPoints(org, monthsAgo = 0) {
+  const m0 = monthStart(istToday(), monthsAgo);
+  const d0 = m0 < CONTEST_START ? CONTEST_START : m0;
+  return pointsBetween(org, d0, monthStart(istToday(), monthsAgo - 1));
+}
+// All points since the contest started: decides the level.
+function totalPoints(org) { return pointsBetween(org, CONTEST_START, addDays(istToday(), 1)); }
+
+// Levels by total points since the contest started.
+const LEVELS = [
+  { name: 'Bronze', icon: '🥉', at: 0 },
+  { name: 'Silver', icon: '🥈', at: 100 },
+  { name: 'Gold', icon: '🥇', at: 300 },
+  { name: 'Platinum', icon: '💎', at: 700 },
+];
+function levelFor(total) {
+  let i = 0;
+  while (i + 1 < LEVELS.length && total >= LEVELS[i + 1].at) i++;
+  const next = LEVELS[i + 1] || null;
+  return { name: LEVELS[i].name, icon: LEVELS[i].icon, total, next: next && { name: next.name, icon: next.icon, at: next.at, need: next.at - total } };
 }
 
 async function streaks(empId) {
@@ -149,14 +182,19 @@ function badges(me, st) {
 // ── GET /api/claude-desk/my/stats ── my streaks, badges, points and the week's top 5
 router.get('/my/stats', authMiddleware, ready, async (req, res) => {
   try {
-    const [board, last] = await Promise.all([weekPoints(req.user.organization_id), weekPoints(req.user.organization_id, 1)]);
+    const org = req.user.organization_id;
+    const [board, last, month, total] = await Promise.all([weekPoints(org), weekPoints(org, 1), monthPoints(org), totalPoints(org)]);
     const top = board.filter((r) => r.points > 0).slice(0, 5).map((r) => ({ name: r.name, points: r.points }));
     const last_week_star = lastWeekCounts() && last[0] && last[0].points > 0 ? { name: last[0].name, points: last[0].points } : null;
-    if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, top, last_week_star });
+    const month_top = month.filter((r) => r.points > 0).slice(0, 3).map((r) => ({ name: r.name, points: r.points }));
+    if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, top, last_week_star, month_top });
     const me = board.find((r) => r.emp_id === req.user.emp_id) || null;
     const st = await streaks(req.user.emp_id);
     const rank = me ? board.findIndex((r) => r.emp_id === me.emp_id) + 1 : null;
-    res.json({ success: true, me: me && { ...me, rank }, ...st, badges: badges(me, st), top, last_week_star });
+    const myTotal = (total.find((r) => r.emp_id === req.user.emp_id) || {}).points || 0;
+    const mi = month.findIndex((r) => r.emp_id === req.user.emp_id);
+    const my_month = mi >= 0 ? { points: month[mi].points, rank: mi + 1 } : null;
+    res.json({ success: true, me: me && { ...me, rank }, ...st, badges: badges(me, st), top, last_week_star, month_top, my_month, level: me ? levelFor(myTotal) : null });
   } catch (err) {
     console.error('claude desk stats:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -166,7 +204,12 @@ router.get('/my/stats', authMiddleware, ready, async (req, res) => {
 // ── GET /api/claude-desk/leaderboard ── full week board (owner / manager)
 router.get('/leaderboard', authMiddleware, ready, viewerOnly, async (req, res) => {
   try {
-    res.json({ success: true, board: await weekPoints(req.user.organization_id, req.query.week === 'last' ? 1 : 0) });
+    const org = req.user.organization_id;
+    const period = String(req.query.period || (req.query.week === 'last' ? 'lastweek' : 'week'));
+    const pick = { week: () => weekPoints(org), lastweek: () => weekPoints(org, 1), month: () => monthPoints(org), lastmonth: () => monthPoints(org, 1) };
+    const [board, total] = await Promise.all([(pick[period] || pick.week)(), totalPoints(org)]);
+    const tot = new Map(total.map((r) => [r.emp_id, r.points]));
+    res.json({ success: true, period: pick[period] ? period : 'week', board: board.map((r) => ({ ...r, level: levelFor(tot.get(r.emp_id) || 0) })) });
   } catch (err) {
     console.error('claude desk leaderboard:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });

@@ -334,6 +334,7 @@
     card.innerHTML = `<h4>🏆 Employee of the Week race</h4>
       <ol>${top.map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('') || '<li>No points yet this week</li>'}</ol>
       ${st.last_week_star ? `<div style="margin-top:6px">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> (${st.last_week_star.points} pts)</div>` : ''}
+      ${(st.month_top || []).length ? `<div style="margin-top:8px;font-weight:700">📅 Employee of the Month race</div><ol>${st.month_top.map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>` : ''}
       <div style="margin-top:8px;color:#64748b;font-size:11px">Full leaderboard: Claude Report tab.</div>${TIPS_HTML}`;
     document.body.appendChild(chip);
     document.body.appendChild(card);
@@ -360,10 +361,20 @@
       <div>🔥 Update streak: <b>${st.update_streak || 0} day(s)</b> &nbsp; 🐦 On time: <b>${st.ontime_streak || 0} day(s)</b></div>
       <div style="margin-top:4px">Updates ${st.me.updates} &middot; Completed ${st.me.completed} &middot; On-time days ${st.me.on_time_days}</div>
       <div style="margin-top:8px">${(st.badges || []).map((b) => `<span class="b" title="${esc(b.why)}">${b.icon} ${esc(b.name)}</span>`).join('') || '<span style="color:#64748b">No badges yet. Update daily and come on time to earn them 😎</span>'}</div>
+      ${levelHtml(st.level)}
+      ${st.my_month ? `<div style="margin-top:6px">📅 This month: <b>${st.my_month.points} pts</b> (#${st.my_month.rank})</div>` : ''}
       <div style="margin-top:10px;font-weight:700">🏆 Employee of the Week race</div>
       <ol>${(st.top || []).map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>
       ${st.last_week_star ? `<div style="margin-top:6px">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> (${st.last_week_star.points} pts)</div>` : ''}
       ${TIPS_HTML}`;
+  }
+
+  function levelHtml(lv, light) {
+    if (!lv) return '';
+    const w = lv.next ? Math.min(100, Math.round(100 * lv.total / lv.next.at)) : 100;
+    return `<div style="margin-top:8px"><b>${lv.icon} ${esc(lv.name)} level</b> &middot; ${lv.total} total pts
+      <div style="height:8px;border-radius:5px;background:${light ? 'rgba(255,255,255,.25)' : '#e2e8f0'};margin:4px 0;overflow:hidden"><i style="display:block;height:100%;width:${w}%;background:linear-gradient(90deg,#fde68a,#f59e0b)"></i></div>
+      <span style="font-size:11px;opacity:.85">${lv.next ? `${lv.next.need} more points to ${lv.next.icon} ${esc(lv.next.name)}` : 'Top level reached! 👑'}</span></div>`;
   }
 
   const TIPS_HTML = `<div class="tips"><span class="h">How to increase your points</span><ul>
@@ -372,7 +383,8 @@
       <li>⏰ <b>+2</b> for every day you mark attendance by 10:20 AM</li>
       <li>🔥 Update your tasks every day to build your streak and unlock badges</li>
       <li>🥷 Finish work before the due date to earn the Deadline Ninja badge</li>
-    </ul><div style="margin-top:6px;color:#64748b;font-size:11px">Points reset every Monday. The Employee of the Week is announced every Saturday evening.</div></div>`;
+      <li>🏅 Climb the levels: 🥉 Bronze → 🥈 Silver (100) → 🥇 Gold (300) → 💎 Platinum (700 total points)</li>
+    </ul><div style="margin-top:6px;color:#64748b;font-size:11px">Weekly points reset every Monday; your level keeps growing. The Employee of the Week is announced every Saturday evening and the Employee of the Month on the last working day of the month.</div></div>`;
 
   // ── Employee of the Week flyer: once a day on the office (client management) site ──
   // viewer = owner / manager (report viewers): same flyer, but the race only (no own rank).
@@ -394,6 +406,7 @@
       ${st.last_week_star ? `<div class="last">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> with ${st.last_week_star.points} points</div>` : ''}
       <div class="race">${top.length ? top.map((t, i) => `<div class="r"><span>${medals[i]}</span><span class="n">${esc(t.name)}</span><span class="bar"><i data-w="${Math.round(100 * t.points / max)}"></i></span><b>${t.points}</b></div>`).join('') : '<div style="text-align:center">The race has just begun. Be the first on the board! 🚀</div>'}</div>
       ${st.me ? `<div class="me">You: ${st.me.rank ? '#' + st.me.rank + ' &middot; ' : ''}${st.me.points} points 🔥 ${st.update_streak || 0}-day streak</div>` : ''}
+      ${st.level ? `<div style="text-align:left;background:rgba(255,255,255,.12);border-radius:12px;padding:6px 12px;margin-top:8px;font-size:13px">${levelHtml(st.level, true)}</div>` : ''}
       ${viewer ? '<div class="me">Full leaderboard: Claude Report tab 📊</div>' : ''}
       ${TIPS_HTML}
       <button class="go">${viewer ? 'Got it 👍' : "Let's go! 🚀"}</button>
@@ -464,7 +477,7 @@
           <textarea id="cdrInsText" maxlength="4000" placeholder="Jaise: Harshit ka reason theek hai, unhe 2 din chhoot do. Ya: Saturday ko late check mat karna."></textarea>
           <button class="cd-btn" id="cdrInsSend" type="button">Bhejo</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
-        <div class="cdr-card"><h3>🏆 Employee of the Week: leaderboard</h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: +1 per task update, +3 per task completed by the employee, +2 per day in by 10:20 AM. Resets every Monday.</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="6">Loading...</td></tr></tbody></table></div></div>
+        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: +1 per task update, +3 per task completed by the employee, +2 per day in by 10:20 AM. Weekly points reset every Monday; the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="7">Loading...</td></tr></tbody></table></div></div>
         <div class="cdr-card"><h3>Claude ki reports</h3><div id="cdrReports">Loading...</div></div>
         <div class="cdr-card"><h3>Employees se baat (check-ins)</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
           <thead><tr><th>Date</th><th>Employee</th><th>Baat</th><th>Employee ka reason</th><th>Claude ki raay</th></tr></thead>
@@ -511,10 +524,12 @@
       repEl.textContent = e.message;
     }
     try {
-      const b = await call('/leaderboard');
+      const per = document.getElementById('cdrPeriod');
+      if (per && !per.dataset.bound) { per.dataset.bound = '1'; per.onchange = () => loadReport(); }
+      const b = await call('/leaderboard?period=' + encodeURIComponent(per ? per.value : 'week'));
       document.getElementById('cdrBoard').innerHTML = b.board.map((r, i) => `<tr><td>${i < 3 && r.points ? ['🥇', '🥈', '🥉'][i] : i + 1}</td><td><b>${esc(r.name)}</b></td>
-        <td><b>${r.points}</b></td><td>${r.updates}</td><td>${r.completed}</td><td>${r.on_time_days}/${r.days}</td></tr>`).join('');
-    } catch (e) { document.getElementById('cdrBoard').innerHTML = `<tr><td colspan="6">${esc(e.message)}</td></tr>`; }
+        <td><b>${r.points}</b></td><td>${r.level ? r.level.icon + ' ' + esc(r.level.name) : ''}</td><td>${r.updates}</td><td>${r.completed}</td><td>${r.on_time_days}/${r.days}</td></tr>`).join('');
+    } catch (e) { document.getElementById('cdrBoard').innerHTML = `<tr><td colspan="7">${esc(e.message)}</td></tr>`; }
   }
 
   async function sendInstruction() {
