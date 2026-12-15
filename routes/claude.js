@@ -358,6 +358,34 @@ router.put('/desk/settings', deskReady, async (req, res) => {
 //                              work_name, due_date, priority, client_id, work_description, ...)
 // PUT  /api/claude/tasks/:id   same body as PUT /api/tasks/:id (status, due_date, internal_remark, ...)
 // Nothing else of the task routes is reachable from here, and there is no delete.
+// POST /api/claude/maintenance/task-created-at  (dry run)   ?apply=1 to write
+// Old tasks stored created_at as the India clock time in a UTC column (5:30 h ahead).
+// A task is shifted back by 5:30 only when its created_at is 5-6 h after its own
+// 'Created' history row (that row always used the real time), so a re-run changes nothing.
+router.post('/maintenance/task-created-at', async (req, res) => {
+  const apply = String(req.query.apply || '') === '1';
+  const pick = `FROM tasks t JOIN (SELECT task_id, MIN(updated_at) AS h FROM task_history WHERE action='Created' GROUP BY task_id) c
+                  ON c.task_id = t.task_id
+                WHERE t.created_at - c.h BETWEEN INTERVAL '5 hours' AND INTERVAL '6 hours'`;
+  try {
+    const stats = (await db.query(
+      `SELECT (SELECT COUNT(*) FROM tasks)::int AS total,
+              (SELECT COUNT(*) ${pick})::int AS to_fix,
+              (SELECT COUNT(*) FROM tasks t WHERE NOT EXISTS (SELECT 1 FROM task_history h WHERE h.task_id=t.task_id AND h.action='Created'))::int AS no_history`
+    )).rows[0];
+    const sample = (await db.query(`SELECT t.task_id, t.created_at, c.h AS history_created ${pick} ORDER BY t.created_at DESC LIMIT 5`)).rows;
+    if (!apply) return res.json({ success: true, dry_run: true, ...stats, sample });
+    const r = await db.query(
+      `UPDATE tasks SET created_at = created_at - INTERVAL '5 hours 30 minutes'
+        WHERE task_id IN (SELECT t.task_id ${pick})`
+    );
+    res.json({ success: true, dry_run: false, ...stats, fixed: r.rowCount });
+  } catch (err) {
+    console.error('claude maintenance task-created-at:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 router.use('/tasks', (req, res, next) => {
   const isCreate = req.method === 'POST' && (req.path === '/' || req.path === '');
   const isUpdate = req.method === 'PUT' && /^\/[^/]+$/.test(req.path);

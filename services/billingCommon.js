@@ -125,8 +125,8 @@ function workWhere(req) {
     const p = add(`%${clean(o.search)}%`);
     conds.push(`(t.task_id ILIKE ${p} OR t.client_id ILIKE ${p} OR t.legal_name ILIKE ${p} OR t.business_name ILIKE ${p} OR c.legal_name ILIKE ${p} OR c.business_name ILIKE ${p} OR t.work_name ILIKE ${p})`);
   }
-  if (clean(o.date_from)) conds.push(`COALESCE(t.completion_date, t.due_date, t.created_at::date) >= ${add(clean(o.date_from))}::date`);
-  if (clean(o.date_to)) conds.push(`COALESCE(t.completion_date, t.due_date, t.created_at::date) <= ${add(clean(o.date_to))}::date`);
+  if (clean(o.date_from)) conds.push(`COALESCE(t.completion_date, t.due_date, (t.created_at AT TIME ZONE 'Asia/Kolkata')::date) >= ${add(clean(o.date_from))}::date`);
+  if (clean(o.date_to)) conds.push(`COALESCE(t.completion_date, t.due_date, (t.created_at AT TIME ZONE 'Asia/Kolkata')::date) <= ${add(clean(o.date_to))}::date`);
   return { conds, params };
 }
 

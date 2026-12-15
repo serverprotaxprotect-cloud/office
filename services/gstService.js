@@ -1,3 +1,4 @@
+const taskIds = require('../utils/taskIds');
 const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
 const { resolveWorkClassification } = require('./workClassificationService');
@@ -77,18 +78,7 @@ function orgTaskPrefix(actor = {}) {
 }
 
 async function nextTaskId(conn, actor) {
-  const now = nowIST();
-  const dateKey = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const countRes = await conn.query(`SELECT COUNT(*) FROM tasks WHERE created_at::date = CURRENT_DATE`);
-  const base = parseInt(countRes.rows[0].count, 10) + 1;
-  const prefix = orgTaskPrefix(actor);
-
-  for (let offset = 0; offset < 20; offset += 1) {
-    const taskId = `TSK${prefix}-${dateKey}-${String(base + offset).padStart(3, '0')}`;
-    const exists = await conn.query('SELECT 1 FROM tasks WHERE task_id=$1', [taskId]);
-    if (!exists.rows.length) return taskId;
-  }
-  return `TSK${prefix}-${dateKey}-${uuidv4().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+  return taskIds.nextTaskId(conn, actor);
 }
 
 async function createTaskForFiling(conn, gstClient, filing, actor) {
@@ -96,7 +86,7 @@ async function createTaskForFiling(conn, gstClient, filing, actor) {
 
   const client = await findClient(conn, gstClient.client_id);
   const taskId = await nextTaskId(conn, actor);
-  const createdAt = nowIST();
+  const createdAt = new Date(); // real time (tasks.created_at)
   const createdById = actorId(actor);
   const createdByName = actorName(actor);
   const assigneeName = filing.assigned_to_name || gstClient.default_assignee_name || filing.assigned_to_id;

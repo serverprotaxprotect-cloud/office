@@ -233,7 +233,7 @@ router.get('/work/clients', requireManager, async (req, res) => {
     const r = await db.query(
       `SELECT t.client_id, MAX(COALESCE(NULLIF(c.legal_name,''), NULLIF(c.business_name,''), t.legal_name, t.business_name, t.client_id)) AS client_name,
               COUNT(*)::int AS work_count, COALESCE(SUM(${taskAmt}),0) AS amount,
-              to_char(MIN(COALESCE(t.completion_date, t.due_date, t.created_at::date)),'YYYY-MM-DD') AS oldest,
+              to_char(MIN(COALESCE(t.completion_date, t.due_date, (t.created_at AT TIME ZONE 'Asia/Kolkata')::date)),'YYYY-MM-DD') AS oldest,
               COUNT(*) FILTER (WHERE be.id IS NULL AND h.id IS NULL AND COALESCE(t.fees_applicable,'Yes')<>'No')::int AS unbilled_count
          ${WORK_FROM} WHERE ${conds.join(' AND ')}
         GROUP BY t.client_id ORDER BY client_name LIMIT 1500`, params);
