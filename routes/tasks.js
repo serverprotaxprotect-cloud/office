@@ -551,7 +551,7 @@ router.post('/:id/apply-flow', authMiddleware, async (req, res) => {
       ? flows.find(f => String(f.id) === String(req.body.flow_id) && f.enabled)
       : await workFlow.findFlowForWork(conn, req.user.organization_id, parent.work_name);
     if (!flow || !flow.stages.length) { const e = new Error('Is work ke liye koi Work Flow nahi mila'); e.statusCode = 404; throw e; }
-    const created = await workFlow.applyFlow(conn, req.user, parent, flow);
+    const created = await workFlow.applyFlow(conn, req.user, parent, flow, req.body.link || null);
     await conn.query('COMMIT');
     res.json({ success: true, message: `${created.length} stages bane`, stages: created });
   } catch (err) {

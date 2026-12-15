@@ -241,7 +241,9 @@ async function createStageTask(conn, user, parent, stage, opts) {
   return { task_id: taskId, stage_name: stage.stage_name, assigned_to_id: toId, assigned_to_name: toName };
 }
 
-async function applyFlow(conn, user, parent, flow) {
+// link: optional { <stage seq>: <existing task id> } - an existing task (e.g. attachments already
+// made as a separate task) becomes that stage instead of a new stage task.
+async function applyFlow(conn, user, parent, flow, link) {
   const existing = await conn.query(`SELECT COUNT(*)::int AS n FROM task_stage_links WHERE parent_task_id=$1 AND is_extra=false`, [parent.task_id]);
   if (existing.rows[0].n > 0) {
     const err = new Error('Is task par stages pehle se lage hain.');
@@ -251,6 +253,21 @@ async function applyFlow(conn, user, parent, flow) {
   const out = [];
   const total = flow.stages.length;
   for (const s of flow.stages) {
+    const existingId = link && clean(link[s.seq] || link[String(s.seq)], 60);
+    if (existingId) {
+      const t = await conn.query(`SELECT task_id, assigned_to_id, assigned_to_name FROM tasks WHERE task_id=$1 AND active_flag=true`, [existingId]);
+      if (!t.rows.length || existingId === parent.task_id) {
+        const err = new Error(`Stage ${s.seq}: task ${existingId} nahi mila`); err.statusCode = 400; throw err;
+      }
+      const used = await conn.query(`SELECT 1 FROM task_stage_links WHERE child_task_id=$1 OR parent_task_id=$1 LIMIT 1`, [existingId]);
+      if (used.rows.length) { const err = new Error(`Task ${existingId} pehle se kisi job se juda hai`); err.statusCode = 409; throw err; }
+      await conn.query(
+        `INSERT INTO task_stage_links (organization_id, parent_task_id, child_task_id, seq, stage_name, flow_id, is_extra, created_by_name)
+         VALUES ($1,$2,$3,$4,$5,$6,false,$7)`,
+        [user.organization_id, parent.task_id, existingId, s.seq, clean(s.stage_name, 200), flow.id, user.formal_name || user.name]);
+      out.push({ task_id: existingId, stage_name: s.stage_name, linked: true, assigned_to_id: t.rows[0].assigned_to_id, assigned_to_name: t.rows[0].assigned_to_name });
+      continue;
+    }
     out.push(await createStageTask(conn, user, parent, {
       ...s, flow_id: flow.id, label: `Stage ${s.seq}/${total}: ${s.stage_name}`,
     }, {}));
