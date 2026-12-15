@@ -6,6 +6,13 @@ const { validateSession } = require('../services/sessionService');
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 module.exports = async (req, res, next) => {
+  // Requests under /api/claude were already checked by middleware/claudeAuth.js, which sets
+  // req.claudeUser and the tenant. Only that middleware sets it, so no other route is affected.
+  if (req.claudeUser) {
+    req.user = req.claudeUser;
+    return next();
+  }
+
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
