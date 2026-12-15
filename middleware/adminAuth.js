@@ -2,10 +2,18 @@ const jwt = require('jsonwebtoken');
 const db = require('../db');
 const { organizationReadOnly } = require('../services/authService');
 const { validateSession } = require('../services/sessionService');
+const claudeAuth = require('./claudeAuth');
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 module.exports = async (req, res, next) => {
+  if (req.claudeUser) {
+    req.user = req.claudeUser;
+    req.admin = req.claudeUser;
+    return next();
+  }
+  // Claude's token (CLAUDE_API_TOKEN) acts as its admin on the office API: see claudeAuth.js.
+  if (claudeAuth.isClaudeRequest(req)) return claudeAuth(req, res, next);
   const token = req.headers['authorization']?.split(' ')[1];
   if (!token) return res.status(401).json({ success: false, message: 'Admin login required' });
   try {
