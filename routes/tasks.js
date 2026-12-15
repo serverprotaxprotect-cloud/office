@@ -829,6 +829,16 @@ router.put('/:id', authMiddleware, async (req, res) => {
         err.statusCode = 400;
         throw err;
       }
+      // Moving a due date later needs a reason, so the report can show why.
+      if (due_date && old.due_date) {
+        const oldDue = new Date(old.due_date).toISOString().slice(0, 10);
+        const newDue = String(due_date).slice(0, 10);
+        if (newDue > oldDue && !String(internal_remark || client_pending_remark || '').trim()) {
+          const err = new Error('Due date badhane ka reason likho (remark mein)');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
       let linkedCompliance = null;
       await workFlow.ensureTables();
       if (status === 'Completed') {
@@ -990,12 +1000,26 @@ router.put('/:id', authMiddleware, async (req, res) => {
       );
     }
 
-    // ── Work Flow: a stage finished -> tell the job's owner ──────
+    // ── Work Flow: a stage finished -> tell the job's owner and whoever has the next stage ──
+    let nextStage = null;
     if (status === 'Completed' && status !== old.status) {
       try {
         const job = await workFlow.parentOf(null, taskId);
+        const open = job ? (await workFlow.stagesOf(null, job.parent_task_id)).filter(x => !['Completed','Cancelled'].includes(x.status)) : [];
+        const next = open.find(x => !x.is_extra) || open[0];
+        if (next) {
+          nextStage = { task_id: next.task_id, stage_name: next.stage_name, assigned_to_id: next.assigned_to_id, assigned_to_name: next.assigned_to_name };
+          if (next.assigned_to_id && next.assigned_to_id !== emp_id) {
+            await createNotif(
+              next.assigned_to_id, 'task_status',
+              `▶ Aapki baari: ${next.stage_name}`,
+              `"${job.work_name}" (${job.legal_name || job.business_name || job.parent_task_id}) ka "${job.stage_name}" ${byName} ne complete kar diya. Ab "${next.stage_name}" aapke paas hai.`,
+              next.task_id
+            );
+          }
+        }
         if (job && job.assigned_to_id && job.assigned_to_id !== emp_id) {
-          const left = (await workFlow.stagesOf(null, job.parent_task_id)).filter(x => !['Completed','Cancelled'].includes(x.status)).length;
+          const left = open.length;
           await createNotif(
             job.assigned_to_id, 'task_status',
             `✅ Stage complete: ${job.stage_name}`,
@@ -1006,7 +1030,8 @@ router.put('/:id', authMiddleware, async (req, res) => {
       } catch (wfErr) { console.error('[work flow] stage notify:', wfErr.message); }
     }
 
-    res.json({ success: true, message: autoClosed.length ? `Task updated! Saare stages ho gaye, job ${autoClosed.join(', ')} bhi complete.` : 'Task updated!', auto_completed: autoClosed });
+    const nextText = nextStage ? ` Agla stage: ${nextStage.stage_name}${nextStage.assigned_to_name ? ' (' + nextStage.assigned_to_name + ')' : ''}.` : '';
+    res.json({ success: true, message: (autoClosed.length ? `Task updated! Saare stages ho gaye, job ${autoClosed.join(', ')} bhi complete.` : 'Task updated!') + nextText, auto_completed: autoClosed, next_stage: nextStage });
   } catch (err) {
     console.error(err);
     res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });
