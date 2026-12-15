@@ -68,28 +68,32 @@ router.post('/my/:id/reason', authMiddleware, ready, async (req, res) => {
 // Points this week (Mon-Sat, IST): 1 per task update, 3 per task completed, 2 per on-time day (in by 10:20).
 const ONTIME = '10:20:59';
 
-async function weekPoints(org) {
+// weeksAgo 0 = this week, 1 = last week.
+async function weekPoints(org, weeksAgo = 0) {
   const r = await db.query(
-    `WITH wk AS (SELECT (date_trunc('week', (NOW() AT TIME ZONE 'Asia/Kolkata')))::date AS d0),
+    `WITH wk AS (SELECT (date_trunc('week', (NOW() AT TIME ZONE 'Asia/Kolkata')))::date - 7 * $2::int AS d0,
+                        (date_trunc('week', (NOW() AT TIME ZONE 'Asia/Kolkata')))::date - 7 * $2::int + 7 AS d1),
      emp AS (SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist
                WHERE status='Active' AND emp_id NOT IN ('PTP-0001','PTP-0002') AND emp_id NOT ILIKE 'ZZ%'),
      upd AS (SELECT h.updated_by_id AS emp_id, COUNT(*)::int AS n
-               FROM task_history h, wk WHERE (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0 GROUP BY 1),
+               FROM task_history h, wk WHERE (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
+                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1 GROUP BY 1),
      -- only tasks the assignee completed themselves (bulk completions by admin/Claude don't count)
      done AS (SELECT t.assigned_to_id AS emp_id, COUNT(DISTINCT t.task_id)::int AS n,
                      COUNT(DISTINCT t.task_id) FILTER (WHERE t.due_date IS NULL OR t.completion_date <= t.due_date)::int AS on_time
                FROM tasks t JOIN task_history h ON h.task_id = t.task_id AND h.new_status = 'Completed'
                     AND h.updated_by_id = t.assigned_to_id, wk
               WHERE t.status='Completed' AND t.active_flag=true
-                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0 GROUP BY 1),
+                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
+                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1 GROUP BY 1),
      att AS (SELECT a.emp_id, COUNT(*) FILTER (WHERE a.first_in IS NOT NULL AND a.first_in::time <= $1::time)::int AS on_time_days,
                     COUNT(*)::int AS days
-               FROM daily_attendance a, wk WHERE a.date::date >= wk.d0 GROUP BY 1)
+               FROM daily_attendance a, wk WHERE a.date::date >= wk.d0 AND a.date::date < wk.d1 GROUP BY 1)
      SELECT emp.emp_id, emp.name, COALESCE(upd.n,0) AS updates, COALESCE(done.n,0) AS completed,
             COALESCE(done.on_time,0) AS completed_on_time, COALESCE(att.on_time_days,0) AS on_time_days, COALESCE(att.days,0) AS days,
             COALESCE(upd.n,0) + 3*COALESCE(done.n,0) + 2*COALESCE(att.on_time_days,0) AS points
        FROM emp LEFT JOIN upd USING (emp_id) LEFT JOIN done USING (emp_id) LEFT JOIN att USING (emp_id)
-      ORDER BY points DESC, name`, [ONTIME]);
+      ORDER BY points DESC, name`, [ONTIME, weeksAgo]);
   return r.rows;
 }
 
@@ -136,13 +140,14 @@ function badges(me, st) {
 // ── GET /api/claude-desk/my/stats ── my streaks, badges, points and the week's top 5
 router.get('/my/stats', authMiddleware, ready, async (req, res) => {
   try {
-    const board = await weekPoints(req.user.organization_id);
+    const [board, last] = await Promise.all([weekPoints(req.user.organization_id), weekPoints(req.user.organization_id, 1)]);
     const top = board.filter((r) => r.points > 0).slice(0, 5).map((r) => ({ name: r.name, points: r.points }));
-    if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, top });
+    const last_week_star = last[0] && last[0].points > 0 ? { name: last[0].name, points: last[0].points } : null;
+    if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, top, last_week_star });
     const me = board.find((r) => r.emp_id === req.user.emp_id) || null;
     const st = await streaks(req.user.emp_id);
     const rank = me ? board.findIndex((r) => r.emp_id === me.emp_id) + 1 : null;
-    res.json({ success: true, me: me && { ...me, rank }, ...st, badges: badges(me, st), top });
+    res.json({ success: true, me: me && { ...me, rank }, ...st, badges: badges(me, st), top, last_week_star });
   } catch (err) {
     console.error('claude desk stats:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -152,7 +157,7 @@ router.get('/my/stats', authMiddleware, ready, async (req, res) => {
 // ── GET /api/claude-desk/leaderboard ── full week board (owner / manager)
 router.get('/leaderboard', authMiddleware, ready, viewerOnly, async (req, res) => {
   try {
-    res.json({ success: true, board: await weekPoints(req.user.organization_id) });
+    res.json({ success: true, board: await weekPoints(req.user.organization_id, req.query.week === 'last' ? 1 : 0) });
   } catch (err) {
     console.error('claude desk leaderboard:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
