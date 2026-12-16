@@ -31,7 +31,16 @@
     .ta-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:6px;font-size:13px;cursor:pointer}
     .ta-menu button:hover{background:#f1f5f9}
     .ta-chk{margin-right:6px;vertical-align:middle;cursor:pointer}
-    .ta-who{cursor:pointer;border-bottom:1px dashed #94a3b8;white-space:nowrap}.ta-who b{color:#2563eb;font-size:11px;opacity:.6}.ta-who:hover{color:#2563eb}.ta-who:hover b{opacity:1}
+    .ta-qa{border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:6px;padding:1px 6px;font-size:12px;line-height:18px;cursor:pointer;margin-left:4px;vertical-align:middle}
+    .ta-qa:hover{background:#3730a3;color:#fff;border-color:#3730a3}
+    .ta-pick{position:fixed;z-index:10000;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.18);width:250px;padding:8px;font-size:13px}
+    .ta-pick .hd{font-size:11px;font-weight:700;color:#64748b;margin:0 2px 6px}
+    .ta-pick input{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:6px;padding:6px 8px;font:inherit;font-size:12.5px;margin-bottom:6px}
+    .ta-pick .ls{max-height:260px;overflow:auto}
+    .ta-pick .it{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 8px;border-radius:6px;cursor:pointer;font:inherit;font-size:13px;color:#0f172a}
+    .ta-pick .it:hover,.ta-pick .it.kb{background:#eef2ff}
+    .ta-pick .it.cur{color:#94a3b8;cursor:default}.ta-pick .it.cur::after{content:' (current)';font-size:11px}
+    .ta-pick .it small{color:#94a3b8;margin-left:4px}
     .ta-chips{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}
     .ta-chips span{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}
     .ta-chips span:hover{background:#e0f2fe;border-color:#bae6fd}
@@ -87,7 +96,7 @@
       ['&#9998; Quick update (remark / status)', () => quick(id)],
     ];
     if (!closed(t) && !openStages(t)) items.push(['&#10003; Mark as Complete', () => window.markTaskComplete(id)]);
-    if (!closed(t)) items.push(['&#128100; Quick reassign', () => reassignOne(id)]);
+    if (!closed(t)) items.push(['&#128100; Reassign with remark', () => reassignOne(id)]);
     items.push(['&#9881; Full update (reassign, fees...)', () => window.quickUpdate(id, t.status, t.priority, t.due_date || '')]);
     items.push(['&#128172; Chat', () => window.openChatForTask(id, t.client_id || '', t.legal_name || t.business_name || '', t.work_name || 'Task')]);
     menuEl = document.createElement('div');
@@ -239,6 +248,68 @@
     }
   }
 
+  // ── Quick assign: icon next to the name, click opens the employee list ──
+  let pickEl = null;
+  function closePick() { if (pickEl) { pickEl.remove(); pickEl = null; } }
+  document.addEventListener('click', (e) => { if (pickEl && !pickEl.contains(e.target) && !e.target.closest('.ta-qa')) closePick(); });
+  window.addEventListener('scroll', (e) => { if (pickEl && !pickEl.contains(e.target)) closePick(); }, true);
+  function pick(btn, opts) {
+    closePick();
+    const list = meta().employees || [];
+    pickEl = document.createElement('div');
+    pickEl.className = 'ta-pick';
+    pickEl.innerHTML = `<div class="hd">${esc(opts.title || 'Reassign to')}</div><input type="text" placeholder="Search employee">
+      <div class="ls">${list.map((e) => `<button type="button" class="it${e.emp_id === opts.current ? ' cur' : ''}" data-id="${esc(e.emp_id)}" data-name="${esc(e.formal_name || e.name)}">${esc(e.formal_name || e.name)}<small>${esc(e.emp_id)}</small></button>`).join('') || '<div class="hd">No employees loaded</div>'}</div>`;
+    document.body.appendChild(pickEl);
+    const r = btn.getBoundingClientRect();
+    const h = pickEl.offsetHeight;
+    pickEl.style.top = (r.bottom + 4 + h > window.innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+    pickEl.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 260)) + 'px';
+    const inp = pickEl.querySelector('input');
+    inp.oninput = () => {
+      const v = inp.value.toLowerCase().trim();
+      pickEl.querySelectorAll('.it').forEach((b) => { b.style.display = !v || b.textContent.toLowerCase().includes(v) ? '' : 'none'; });
+    };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Escape') closePick();
+      if (e.key === 'Enter') { const b = [...pickEl.querySelectorAll('.it:not(.cur)')].find((x) => x.style.display !== 'none'); if (b) b.click(); }
+    };
+    pickEl.querySelectorAll('.it').forEach((b) => {
+      b.onclick = async (e) => {
+        e.stopPropagation();
+        if (b.classList.contains('cur')) return;
+        const emp = { id: b.dataset.id, name: b.dataset.name };
+        closePick();
+        btn.disabled = true;
+        try { await opts.onPick(emp); } catch (err) { toast(err.message || 'Reassign failed', 'error'); }
+        btn.disabled = false;
+      };
+    });
+    setTimeout(() => inp.focus(), 30);
+  }
+  const qaIcon = '&#128100;&#8644;';
+  // Task lists and task view: name + icon; pick a name and it is saved at once.
+  function qaButton(t) {
+    if (closed(t)) return '';
+    return `<button type="button" class="ta-qa" title="Quick reassign" onclick="event.stopPropagation();TA.quickAssign(this,'${jsq(t.task_id)}')">${qaIcon}</button>`;
+  }
+  function quickAssign(btn, id) {
+    const t = findTask(id);
+    pick(btn, {
+      current: t.assigned_to_id,
+      title: `Reassign ${id}`,
+      onPick: async (emp) => {
+        const b = { assigned_to_id: emp.id, assigned_to_name: emp.name };
+        if (!t.due_date) b.due_date = today();
+        const d = await callApi(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(b) });
+        if (!d.success) throw new Error(d.message || 'Reassign failed');
+        t.assigned_to_id = emp.id; t.assigned_to_name = emp.name;
+        toast(`${id} reassigned to ${emp.name}`, 'success');
+        refresh();
+      },
+    });
+  }
+
   function reassignOne(id) {
     const t = findTask(id);
     modal(`Reassign <small style="font-size:12px;color:#64748b">${esc(id)} &middot; ${esc(t.work_name || '')}</small>`,
@@ -313,5 +384,5 @@
     enhanceCompleteModal();
   }
 
-  window.TA = { reassignOne, actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember };
+  window.TA = { pick, qaButton, quickAssign, reassignOne, actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember };
 })();
