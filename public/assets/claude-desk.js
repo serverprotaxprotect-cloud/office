@@ -218,6 +218,19 @@
             ${wrapHtml(c, pl)}
             <div class="cd-err"></div><button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}">🚀 Din ka update bhejo</button></div>`;
         }
+        if (kind === 'points') {
+          // Duplicate work found: points cut, with the reason; accept, or raise a dispute with a reason.
+          const rows = (pl.tasks || []).map((t) => `<tr><td><b>${esc(t.task_id || '')}</b><br><small>${esc(t.work_name || '')}${t.client ? ' · ' + esc(t.client) : ''}</small></td>
+            <td style="color:#b91c1c;font-weight:700;white-space:nowrap">−${esc(t.points_cut ?? 0)}</td><td><small>${esc(t.reason || '')}</small></td></tr>`).join('');
+          return `<div class="cd-item" data-id="${esc(c.id)}" data-kind="points">
+            <div class="cd-date">${fmtDate(c.checkin_date)}</div><h3>${esc(c.title)}</h3><div class="cd-msg">${esc(c.message)}</div>
+            ${rows ? `<table class="cd-wt"><tr><th style="text-align:left">Task</th><th>Points</th><th style="text-align:left">Kyun</th></tr>${rows}</table>` : ''}
+            <div class="cd-chips"><button type="button" class="cd-btn fun" data-cd-save="${esc(c.id)}" data-quick="✅ Theek hai, samajh gaya. Aage se duplicate task nahi banaunga.">✅ Theek hai, samajh gaya</button>
+              <button type="button" class="cd-chip" data-dispute="1">⚖️ Dispute raise karo</button></div>
+            <div class="cd-disp" style="display:none"><textarea maxlength="3000" placeholder="Kaun sa task duplicate nahi hai aur kyun? Task ID ke saath poori baat likho..."></textarea>
+              <div class="cd-err"></div><button class="cd-btn" type="button" data-cd-save="${esc(c.id)}" data-disp="1">Dispute bhejo ⚖️</button></div>
+          </div>`;
+        }
         const chips = (pl.chips && pl.chips.length ? pl.chips : (CHIPS[kind] || CHIPS.other));
         return `<div class="cd-item" data-id="${esc(c.id)}" data-kind="${esc(kind)}">
           <div class="cd-date">${fmtDate(c.checkin_date)}</div>
@@ -274,6 +287,14 @@
   }
 
   async function onPopupClick(event) {
+    const disp = event.target.closest('[data-dispute]');
+    if (disp) {
+      const box = disp.closest('.cd-item').querySelector('.cd-disp');
+      box.style.display = box.style.display === 'none' ? '' : 'none';
+      disp.classList.toggle('on');
+      if (box.style.display !== 'none') box.querySelector('textarea').focus();
+      return;
+    }
     const chip = event.target.closest('.cd-chip');
     if (chip) {
       const ta = chip.closest('.cd-item').querySelector('textarea');
@@ -304,6 +325,10 @@
         if (!lines.length && !errs.length) { err.textContent = 'Kam se kam ek task par tap karo, ginti likho, ya neeche apne kaam ke baare mein likho 🙂'; btn.disabled = false; return; }
         if (!lines.length) { btn.disabled = false; return; }
         text = 'Daily Wrap:\n' + lines.join('\n') + (errs.length ? '\nNahi hue: ' + errs.join(' | ') : '');
+      } else if (btn.dataset.disp) {
+        text = item.querySelector('.cd-disp textarea').value.trim();
+        if (text.length < 15) { err.textContent = 'Dispute ka reason thoda detail mein likho (kaun sa task, kyun duplicate nahi hai) 🙂'; btn.disabled = false; return; }
+        text = 'DISPUTE: ' + text;
       } else if (!text) {
         text = item.querySelector('textarea').value.trim();
         if (text.length < 2) { err.textContent = 'Ek chip chuno ya do shabd likh do 🙂'; item.querySelector('textarea').focus(); btn.disabled = false; return; }
@@ -482,7 +507,7 @@
           <textarea id="cdrInsText" maxlength="4000" placeholder="e.g. Accept this employee's reason and allow 2 days' relaxation. Or: Do not check late arrivals on Saturdays."></textarea>
           <button class="cd-btn" id="cdrInsSend" type="button">Send</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
-        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: each task completed by the employee earns 1-10 by effort (+1 if done by the due date), +1 per task per day for an update, +2 per day in by 10:20 AM. The manager can change a task's points on the task. Weekly points reset every Monday; the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Work pts</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="8">Loading...</td></tr></tbody></table></div></div>
+        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: each task completed by the employee earns 1-10 by effort (+1 if done by the due date), +1 per task per day for an update, +2 per day in by 10:20 AM. The manager can change a task's points on the task. Duplicate tasks earn no points (the employee can raise a dispute from the popup). Weekly points reset every Monday; the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Work pts</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="8">Loading...</td></tr></tbody></table></div></div>
         <div class="cdr-card"><h3>Claude's reports</h3><div id="cdrReports">Loading...</div></div>
         <div class="cdr-card"><h3>Employee check-ins</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
           <thead><tr><th>Date</th><th>Employee</th><th>Message</th><th>Employee's reply</th><th>Claude's verdict</th></tr></thead>
@@ -544,7 +569,7 @@
       const d = await call('/task-points/' + encodeURIComponent(taskId));
       const pts = d.override !== null && d.override !== undefined ? d.override : d.points;
       el.innerHTML = `<span style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:10px;padding:2px 9px;font-size:12px;font-weight:700">⭐ ${d.is_job && (d.override === null || d.override === undefined) ? 'Points on each stage' : pts + ' point' + (pts === 1 ? '' : 's') + ' on completion'}</span>`
-        + (d.override !== null && d.override !== undefined ? ` <small style="color:#64748b">set by ${esc(d.set_by || 'manager')}</small>` : '')
+        + (d.override !== null && d.override !== undefined ? ` <small style="color:#64748b">${d.kind === 'duplicate' ? '<b style="color:#b91c1c">Duplicate work</b> · ' : ''}set by ${esc(d.set_by || 'manager')}${d.reason ? ': ' + esc(d.reason) : ''}</small>` : '')
         + (d.can_edit ? ` <button type="button" class="btn-sm btn-edit" style="padding:1px 8px;font-size:11px">Change</button>` : '');
       const btn = el.querySelector('button');
       if (btn) btn.onclick = () => {

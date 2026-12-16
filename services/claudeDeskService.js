@@ -30,6 +30,10 @@ const POINTS_STATEMENTS = [
     UNIQUE (organization_id, task_id)
   )`,
   ...tenantPolicy('claude_task_points', 'claude_task_points_tenant'),
+  // Additive: why the points were changed, and whether the task was found to be a duplicate
+  // (duplicate work earns no points and its updates do not count either).
+  `ALTER TABLE claude_task_points ADD COLUMN IF NOT EXISTS reason TEXT`,
+  `ALTER TABLE claude_task_points ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'manual'`,
 ];
 
 const STATEMENTS = [
@@ -115,7 +119,7 @@ function ensureTables() {
   return ready;
 }
 
-const KINDS = ['late_arrival', 'absent', 'task_update', 'no_task', 'remark', 'overdue', 'praise', 'wrap', 'other'];
+const KINDS = ['late_arrival', 'absent', 'task_update', 'no_task', 'remark', 'overdue', 'praise', 'wrap', 'points', 'other'];
 const VERDICTS = ['pending', 'genuine', 'not_genuine', 'follow_up'];
 const STATUSES = ['open', 'answered', 'reviewed', 'closed'];
 

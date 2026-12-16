@@ -63,8 +63,9 @@ function basePoints(workName, remark) {
   return { points: DEFAULT, rule: 'default' };
 }
 
-// t: { work_name, completion_remark, is_job, override, on_time_bonus }
+// t: { work_name, completion_remark, is_job, override, override_kind, on_time_bonus }
 function taskPoints(t) {
+  if (t.override_kind === 'duplicate') return { points: 0, base: 0, rule: 'duplicate work' };
   if (t.override !== null && t.override !== undefined) {
     return { points: Number(t.override) + (t.on_time_bonus ? 1 : 0), base: Number(t.override), rule: 'set by manager' };
   }

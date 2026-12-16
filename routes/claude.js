@@ -263,7 +263,7 @@ router.get('/desk/checkins', deskReady, async (req, res) => {
   }
 });
 
-// PUT /api/claude/desk/checkins/:id {verdict: genuine|not_genuine|follow_up, claude_note, status?: reviewed|closed|open}
+// PUT /api/claude/desk/checkins/:id {verdict: genuine|not_genuine|follow_up, claude_note, status?: reviewed|closed|open, notify?: true sends claude_note to the employee}
 router.put('/desk/checkins/:id', deskReady, async (req, res) => {
   try {
     const b = req.body || {};
@@ -277,6 +277,10 @@ router.put('/desk/checkins/:id', deskReady, async (req, res) => {
       [verdict, b.claude_note === undefined ? null : desk.clean(b.claude_note, 3000), status, req.params.id, req.user.organization_id]
     );
     if (!r.rows.length) return res.status(404).json({ success: false, message: 'Check-in not found' });
+    // notify:true tells the employee the outcome (e.g. a points dispute accepted or rejected)
+    if (b.notify === true && r.rows[0].claude_note) {
+      await createNotif(r.rows[0].emp_id, 'claude_desk', `🤖 Claude: ${r.rows[0].title}`, r.rows[0].claude_note, null);
+    }
     res.json({ success: true, checkin: r.rows[0] });
   } catch (err) {
     console.error('claude desk review:', err.message);
