@@ -382,8 +382,9 @@
   }
 
   const TIPS_HTML = `<div class="tips"><span class="h">How to increase your points</span><ul>
-      <li>✍️ <b>+1</b> for every task update with a clear remark</li>
-      <li>✅ <b>+3</b> for every task you complete yourself</li>
+      <li>✅ <b>+1 to +10</b> for every task you complete yourself, by the effort it takes: quick work like a nil return or challan earns 1, a GSTR-3B 2, a GSTR-1 or TDS return 4, MGT-7/AOC-4 attachments or excel filling 6, a balance sheet or audit 10</li>
+      <li>⏱️ <b>+1</b> bonus when you complete a task by its due date</li>
+      <li>✍️ <b>+1</b> per task per day for an update with a clear remark</li>
       <li>⏰ <b>+2</b> for every day you mark attendance by 10:20 AM</li>
       <li>🔥 Update your tasks every day to build your streak and unlock badges</li>
       <li>🥷 Finish work before the due date to earn the Deadline Ninja badge</li>
@@ -481,7 +482,7 @@
           <textarea id="cdrInsText" maxlength="4000" placeholder="e.g. Accept this employee's reason and allow 2 days' relaxation. Or: Do not check late arrivals on Saturdays."></textarea>
           <button class="cd-btn" id="cdrInsSend" type="button">Send</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
-        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: +1 per task update, +3 per task completed by the employee, +2 per day in by 10:20 AM. Weekly points reset every Monday; the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="7">Loading...</td></tr></tbody></table></div></div>
+        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: each task completed by the employee earns 1-10 by effort (+1 if done by the due date), +1 per task per day for an update, +2 per day in by 10:20 AM. The manager can change a task's points on the task. Weekly points reset every Monday; the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Work pts</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="8">Loading...</td></tr></tbody></table></div></div>
         <div class="cdr-card"><h3>Claude's reports</h3><div id="cdrReports">Loading...</div></div>
         <div class="cdr-card"><h3>Employee check-ins</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
           <thead><tr><th>Date</th><th>Employee</th><th>Message</th><th>Employee's reply</th><th>Claude's verdict</th></tr></thead>
@@ -532,9 +533,38 @@
       if (per && !per.dataset.bound) { per.dataset.bound = '1'; per.onchange = () => loadReport(); }
       const b = await call('/leaderboard?period=' + encodeURIComponent(per ? per.value : 'week'));
       document.getElementById('cdrBoard').innerHTML = b.board.map((r, i) => `<tr><td>${i < 3 && r.points ? ['🥇', '🥈', '🥉'][i] : i + 1}</td><td><b>${esc(r.name)}</b></td>
-        <td><b>${r.points}</b></td><td>${r.level ? r.level.icon + ' ' + esc(r.level.name) : ''}</td><td>${r.updates}</td><td>${r.completed}</td><td>${r.on_time_days}/${r.days}</td></tr>`).join('');
-    } catch (e) { document.getElementById('cdrBoard').innerHTML = `<tr><td colspan="7">${esc(e.message)}</td></tr>`; }
+        <td><b>${r.points}</b></td><td>${r.level ? r.level.icon + ' ' + esc(r.level.name) : ''}</td><td>${r.work_points || 0}</td><td>${r.updates}</td><td>${r.completed}</td><td>${r.on_time_days}/${r.days}</td></tr>`).join('');
+    } catch (e) { document.getElementById('cdrBoard').innerHTML = `<tr><td colspan="8">${esc(e.message)}</td></tr>`; }
   }
+
+  // Points of one task, shown in the task view; owner / manager can change them.
+  async function taskPoints(el, taskId) {
+    if (!el) return;
+    try {
+      const d = await call('/task-points/' + encodeURIComponent(taskId));
+      const pts = d.override !== null && d.override !== undefined ? d.override : d.points;
+      el.innerHTML = `<span style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:10px;padding:2px 9px;font-size:12px;font-weight:700">⭐ ${d.is_job && (d.override === null || d.override === undefined) ? 'Points on each stage' : pts + ' point' + (pts === 1 ? '' : 's') + ' on completion'}</span>`
+        + (d.override !== null && d.override !== undefined ? ` <small style="color:#64748b">set by ${esc(d.set_by || 'manager')}</small>` : '')
+        + (d.can_edit ? ` <button type="button" class="btn-sm btn-edit" style="padding:1px 8px;font-size:11px">Change</button>` : '');
+      const btn = el.querySelector('button');
+      if (btn) btn.onclick = () => {
+        el.innerHTML = `<input type="number" min="0" max="30" value="${pts}" style="width:64px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:6px">
+          <button type="button" class="btn-sm btn-edit" data-a="save">Save</button>
+          ${d.override !== null && d.override !== undefined ? '<button type="button" class="btn-sm btn-view" data-a="auto">Use automatic</button>' : ''}
+          <small style="color:#64748b">Automatic: ${d.points}</small>`;
+        el.querySelectorAll('button').forEach((b) => {
+          b.onclick = async () => {
+            const v = b.dataset.a === 'auto' ? null : el.querySelector('input').value;
+            try {
+              await call('/task-points/' + encodeURIComponent(taskId), { method: 'PUT', body: JSON.stringify({ points: v === null ? null : Number(v) }) });
+              taskPoints(el, taskId);
+            } catch (e) { if (window.showToast) window.showToast(e.message, 'error'); }
+          };
+        });
+      };
+    } catch (e) { el.innerHTML = ''; }
+  }
+  window.CDPoints = taskPoints;
 
   async function sendInstruction() {
     const box = document.getElementById('cdrInsText');

@@ -2393,7 +2393,7 @@
 
 <script src="/assets/address-autocomplete.js"></script>
 <script src="/assets/auth-session.js"></script>
-<script src="/assets/claude-desk.js?v=20261216-7"></script>
+<script src="/assets/claude-desk.js?v=20261216-8"></script>
 <script src="/assets/work-flow.js?v=20261216-3"></script>
 <script src="/assets/task-actions.js?v=20261216-3"></script>
 <script src="/assets/payment-request.js"></script>
@@ -3960,6 +3960,7 @@ async function viewTask(taskId) {
           ${fmtDate(t.due_date)}${t.is_overdue?' ⚠️':''}
         </div></div>
         <div class="detail-item"><label>Created On</label><div class="val">${fmtDate(t.created_at)}</div></div>
+        <div class="detail-item"><label>Contest Points</label><div class="val" id="tdPoints"></div></div>
         ${t.drive_link ? `<div class="detail-item full"><label>Drive Link</label><div class="val"><a href="${t.drive_link}" target="_blank">&#128279; Open Link</a></div></div>` : ''}
         ${t.internal_remark ? `<div class="detail-item full"><label>Internal Remark</label><div class="val">${t.internal_remark}</div></div>` : ''}
         ${t.client_pending_remark ? `<div class="detail-item full"><label>Client Pending</label><div class="val">${t.client_pending_remark}</div></div>` : ''}
@@ -3982,6 +3983,7 @@ async function viewTask(taskId) {
   document.getElementById('taskDetailModal')._task = data.task;
   openModal('taskDetailModal');
   if (window.WF) WF.renderJob(data);
+  if (window.CDPoints) CDPoints(document.getElementById('tdPoints'), taskId);
 }
 
 function openUpdateFromDetail() {

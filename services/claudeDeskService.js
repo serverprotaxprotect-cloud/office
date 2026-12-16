@@ -17,6 +17,21 @@ const tenantPolicy = (table, name) => [
     WITH CHECK (current_setting('app.bypass_rls', true) = 'on' OR organization_id = current_organization_id())`,
 ];
 
+const POINTS_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS claude_task_points (
+    id BIGSERIAL PRIMARY KEY,
+    organization_id INTEGER NOT NULL DEFAULT current_organization_id(),
+    task_id VARCHAR(60) NOT NULL,
+    points INTEGER NOT NULL,
+    set_by_id VARCHAR(60),
+    set_by_name VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (organization_id, task_id)
+  )`,
+  ...tenantPolicy('claude_task_points', 'claude_task_points_tenant'),
+];
+
 const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS claude_checkins (
     id BIGSERIAL PRIMARY KEY,
@@ -88,6 +103,10 @@ function ensureTables() {
       }
       // Additive: extra data for a check-in (quick-reply chips, the Daily Wrap task list, praise).
       await db.runWithTenant({ bypassTenant: true }, () => db.query(`ALTER TABLE claude_checkins ADD COLUMN IF NOT EXISTS payload JSONB`));
+      // Additive: points the owner / manager set by hand for a task (effort-based contest points).
+      for (const sql of POINTS_STATEMENTS) {
+        await db.runWithTenant({ bypassTenant: true }, () => db.query(sql));
+      }
     })().catch((err) => {
       ready = null;
       throw err;
