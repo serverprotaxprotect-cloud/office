@@ -25,10 +25,10 @@ function readBody(body) {
     .map((s) => (typeof s === 'string' ? { stage_name: s } : s || {}))
     .map((s) => ({ stage_name: clean(s.stage_name, 200), department: clean(s.department, 100) || null, grouping_name: clean(s.grouping_name, 150) || null }))
     .filter((s) => s.stage_name);
-  if (!name) { const e = new Error('Flow ka naam likho'); e.statusCode = 400; throw e; }
+  if (!name) { const e = new Error('Please enter a flow name'); e.statusCode = 400; throw e; }
   if (!workNames.length) { const e = new Error('Kam se kam ek work name do'); e.statusCode = 400; throw e; }
   if (!stages.length) { const e = new Error('Kam se kam ek stage do'); e.statusCode = 400; throw e; }
-  if (stages.length > 40) { const e = new Error('40 se zyada stages nahi'); e.statusCode = 400; throw e; }
+  if (stages.length > 40) { const e = new Error('A flow cannot have more than 40 stages'); e.statusCode = 400; throw e; }
   return { name, workNames, stages, description: clean(body.description, 1000) || null, enabled: body.enabled !== false };
 }
 
@@ -44,7 +44,7 @@ async function saveFlow(req, res, flowId) {
     if (b.enabled) {
       for (const o of others.rows) {
         const clash = workFlow.splitNames(o.work_names).find((w) => b.workNames.some((x) => x.toLowerCase() === w.toLowerCase()));
-        if (clash) { const e = new Error(`"${clash}" pehle se flow "${o.name}" mein hai`); e.statusCode = 409; throw e; }
+        if (clash) { const e = new Error(`"${clash}" is already in flow "${o.name}"`); e.statusCode = 409; throw e; }
       }
     }
     let id = flowId;
@@ -53,7 +53,7 @@ async function saveFlow(req, res, flowId) {
       const u = await conn.query(
         `UPDATE work_flows SET name=$1, work_names=$2, description=$3, enabled=$4, updated_at=NOW() WHERE id=$5 RETURNING id`,
         [b.name, b.workNames.join('\n'), b.description, b.enabled, id]);
-      if (!u.rows.length) { const e = new Error('Flow nahi mila'); e.statusCode = 404; throw e; }
+      if (!u.rows.length) { const e = new Error('Flow not found'); e.statusCode = 404; throw e; }
       await conn.query(`DELETE FROM work_flow_stages WHERE flow_id=$1`, [id]);
     } else {
       const r = await conn.query(

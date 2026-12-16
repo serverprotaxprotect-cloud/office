@@ -1380,7 +1380,7 @@
     <div class="form-grid">
       <div class="form-group"><label>Status</label><select id="pfesic_status_select"></select></div>
       <div class="form-group"><label>Due Date</label><input type="date" id="pfesic_status_due"/></div>
-      <div class="form-group full"><label>Challan / Ack No. <small style="color:#64748b">(Filed/Paid ke liye required)</small></label><input id="pfesic_status_ack" placeholder="Challan / acknowledgement number"/></div>
+      <div class="form-group full"><label>Challan / Ack No. <small style="color:#64748b">(required for Filed/Paid)</small></label><input id="pfesic_status_ack" placeholder="Challan / acknowledgement number"/></div>
       <div class="form-group"><label>Amount</label><input type="number" id="pfesic_status_amount" placeholder="0"/></div>
       <div class="form-group"><label>Payment Date</label><input type="date" id="pfesic_status_payment_date"/></div>
       <div class="form-group full"><label>Remark</label><textarea id="pfesic_status_remark" rows="2"></textarea></div>
@@ -1399,7 +1399,7 @@
       <div class="form-group"><label>Month</label><select id="pfesic_generate_month"></select></div>
       <div class="form-group"><label>Year</label><select id="pfesic_generate_year"></select></div>
     </div>
-    <div class="alert-info">Active PF/ESIC clients ke monthly records generate honge. Existing period/type duplicate nahi banega.</div>
+    <div class="alert-info">Monthly records will be generated for active PF/ESIC clients. Existing period/type records will not be duplicated.</div>
     <div class="modal-actions">
       <button class="btn-cancel" onclick="closeModal('pfesicGenerateModal')">Cancel</button>
       <button class="btn btn-primary" onclick="submitPFESICGenerate()">Generate</button>
@@ -1655,7 +1655,7 @@
       <div class="form-group full"><label>Internal Remark</label><textarea id="upd_internal_remark" rows="2"></textarea></div>
       <div class="form-group full"><label>Client Pending Remark</label><textarea id="upd_client_remark" rows="2"></textarea></div>
       <div class="form-group full"><label>Completion Remark</label><textarea id="upd_completion_remark" rows="2"></textarea></div>
-      <div class="form-group full"><label>SRN / UDIN / Ack No. <small style="color:#64748b">(company compliance complete ke liye required)</small></label><input id="upd_srn_udin" placeholder="SRN / UDIN / acknowledgement number"/></div>
+      <div class="form-group full"><label>SRN / UDIN / Ack No. <small style="color:#64748b">(required to complete company compliance)</small></label><input id="upd_srn_udin" placeholder="SRN / UDIN / acknowledgement number"/></div>
     </div>
     <div class="modal-actions">
       <button class="btn-cancel" onclick="closeModal('updateTaskModal')">Cancel</button>
@@ -1669,7 +1669,7 @@
   <div class="modal">
     <div class="modal-title">Mark as Complete <small id="ct_task_id_lbl" style="font-size:13px;font-weight:600;color:#64748b"></small></div>
     <input type="hidden" id="ct_task_id"/>
-    <div id="ct_compliance_hint" class="alert-info hidden" style="margin-bottom:12px">Company compliance task hai. Complete karne ke liye SRN / UDIN / Ack No. required hai.</div>
+    <div id="ct_compliance_hint" class="alert-info hidden" style="margin-bottom:12px">This is a company compliance task. SRN / UDIN / Ack No. is required to complete it.</div>
     <div class="form-grid">
       <div class="form-group full">
         <label>Completion Remarks <span style="color:#dc2626">*</span></label>
@@ -1972,7 +1972,7 @@
     </div>
     <div class="form-grid">
       <div class="form-group full">
-        <label>Client * (Kis client ka company hai?)</label>
+        <label>Client * (Which client does this company belong to?)</label>
         <div class="autocomplete-wrap">
           <input type="text" id="imp_client_search" placeholder="Type client name, ID or mobile..." autocomplete="off"
             oninput="importClientSearch(this.value)" style="width:100%;padding:9px 11px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px"/>
@@ -2200,23 +2200,23 @@
   <div class="modal modal-lg">
     <div class="modal-title">GeeBharat Portal Autofill Extension Setup</div>
     <div style="line-height:1.55;color:#0f172a;font-size:14px">
-      <p style="margin:0 0 10px;color:#475569">Ye single Chrome extension GST, Income Tax, PF aur ESIC portals ke liye kaam karega. Chrome security ke karan one-click install allowed nahi hota, isliye ek baar manually load karna hoga.</p>
+      <p style="margin:0 0 10px;color:#475569">This single Chrome extension works for the GST, Income Tax, PF and ESIC portals. Chrome security does not allow one-click installation, so it must be loaded manually once.</p>
       <ol style="margin:0 0 14px 20px;padding:0">
-        <li><strong>Download Autofill Extension</strong> button se ZIP download karein.</li>
-        <li>ZIP ko extract karein. Extracted folder ka naam <strong>geebharat-autofill</strong> rahega.</li>
-        <li>Chrome me <strong>chrome://extensions</strong> open karein.</li>
-        <li><strong>Developer mode</strong> ON karein.</li>
-        <li><strong>Load unpacked</strong> click karke extracted <strong>geebharat-autofill</strong> folder select karein.</li>
-        <li>Agar purani separate extensions installed hain, to <strong>GeeBharat GST Autofill</strong> aur <strong>GeeBharat Income Tax Autofill</strong> remove/disable kar dein.</li>
-        <li>GeeBharat me GST, Income Tax, ya PF/ESIC Clients list se <strong>Login</strong> click karein.</li>
+        <li><strong>Download Autofill Extension</strong> button to download the ZIP.</li>
+        <li>Extract the ZIP. The extracted folder is named <strong>geebharat-autofill</strong>.</li>
+        <li>Open <strong>chrome://extensions</strong> in Chrome.</li>
+        <li>Turn ON <strong>Developer mode</strong>.</li>
+        <li>Click <strong>Load unpacked</strong> and select the extracted <strong>geebharat-autofill</strong> folder.</li>
+        <li>If the older separate extensions are installed, remove or disable <strong>GeeBharat GST Autofill</strong> and <strong>GeeBharat Income Tax Autofill</strong>.</li>
+        <li>In GeeBharat, click <strong>Login</strong> from the GST, Income Tax or PF/ESIC Clients list.</li>
       </ol>
       <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px;margin-bottom:10px">
-        <strong>GST:</strong> ID/password autofill hoga. Captcha aur final login manual rahega.<br>
-        <strong>Income Tax:</strong> PAN/user ID, Continue, secure checkbox, password, Continue flow automatic chalega.<br>
-        <strong>PF/ESIC:</strong> ID/password autofill hoga. Captcha/OTP/final login manual rahega.
+        <strong>GST:</strong> ID/password are auto-filled. Captcha and the final login remain manual.<br>
+        <strong>Income Tax:</strong> PAN/user ID, Continue, secure checkbox, password, Continue steps run automatically.<br>
+        <strong>PF/ESIC:</strong> ID/password are auto-filled. Captcha/OTP and the final login remain manual.
       </div>
       <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px">
-        Extension credential store nahi karta. Har Login click par short-lived one-time token banta hai.
+        The extension does not store credentials. Each Login click creates a short-lived one-time token.
       </div>
     </div>
     <div class="modal-actions">
@@ -2393,9 +2393,9 @@
 
 <script src="/assets/address-autocomplete.js"></script>
 <script src="/assets/auth-session.js"></script>
-<script src="/assets/claude-desk.js?v=20261216-5"></script>
-<script src="/assets/work-flow.js?v=20261216-1"></script>
-<script src="/assets/task-actions.js?v=20261216-1"></script>
+<script src="/assets/claude-desk.js?v=20261216-6"></script>
+<script src="/assets/work-flow.js?v=20261216-2"></script>
+<script src="/assets/task-actions.js?v=20261216-2"></script>
 <script src="/assets/payment-request.js"></script>
 <script>
 // ── Auth & RBAC ───────────────────────────────────────────────
@@ -3704,7 +3704,7 @@ async function loadTasks(view) {
 
   const showAssign = view === 'assigned_by_me' || view === 'all' || view === 'all_stages';
   const showCreatedBy = view === 'my';
-  // Work Flow: a job's stages fold under the job row (WF.group); "Stages alag dikhao" turns it off.
+  // Work Flow: a job's stages fold under the job row (WF.group); "Show stages separately" turns it off.
   const wfRows = window.WF ? WF.group(data.tasks, tb) : data.tasks.map(t => ({ t }));
   if (window.TA) TA.remember(data.tasks);
   tb.innerHTML = wfRows.map(({ t, child, kids, depth }) => {
@@ -3718,7 +3718,7 @@ async function loadTasks(view) {
         <td title="${t.client_id||''}">${client.substring(0,26)}</td>
         <td>${(t.work_name||'--').substring(0,28)}${window.WF ? WF.badge(t, kids, child) : ''}</td>
         <td>${deptBadge(t)}</td>
-        ${showAssign ? `<td>${canComplete && window.TA ? `<span class="ta-who" title="Click = reassign" onclick="event.stopPropagation();TA.reassignOne('${taskId}')">${h(t.assigned_to_name||'--')} <b>&#9998;</b></span>` : h(t.assigned_to_name||'--')}</td>` : ''}
+        ${showAssign ? `<td>${canComplete && window.TA ? `<span class="ta-who" title="Click to reassign" onclick="event.stopPropagation();TA.reassignOne('${taskId}')">${h(t.assigned_to_name||'--')} <b>&#9998;</b></span>` : h(t.assigned_to_name||'--')}</td>` : ''}
         ${showCreatedBy ? `<td>${t.created_by_name||'--'}</td>` : ''}
         <td><span class="pri ${priClass(t.priority)}">${t.priority||'--'}</span></td>
         <td>${statusBadge(t.status)}</td>
@@ -3822,7 +3822,7 @@ async function submitCompleteTask() {
     return;
   }
   if (_completeTaskCompliance && !srn) {
-    showCompleteTaskError('Company compliance task complete karne ke liye SRN / UDIN / Ack No. required hai.');
+    showCompleteTaskError('SRN / UDIN / Ack No. is required to complete a company compliance task.');
     document.getElementById('ct_srn_udin').focus();
     return;
   }
@@ -3955,7 +3955,7 @@ async function viewTask(taskId) {
       <div class="detail-grid">
         <div class="detail-item"><label>Client</label><div class="val">${t.legal_name||t.business_name||t.client_id||'--'}</div></div>
         <div class="detail-item"><label>Work</label><div class="val">${t.work_name||'--'}</div></div>
-        <div class="detail-item"><label>Assigned To</label><div class="val">${t.assigned_to_name||'--'}${window.TA && !['Completed','Cancelled'].includes(t.status) ? ` <button class="btn-sm btn-edit" style="padding:2px 8px;font-size:11px" onclick="TA.remember([window.__tdTask]);TA.reassignOne('${jsArg(t.task_id)}')">&#128100; Badlo</button>` : ''}</div></div>
+        <div class="detail-item"><label>Assigned To</label><div class="val">${t.assigned_to_name||'--'}${window.TA && !['Completed','Cancelled'].includes(t.status) ? ` <button class="btn-sm btn-edit" style="padding:2px 8px;font-size:11px" onclick="TA.remember([window.__tdTask]);TA.reassignOne('${jsArg(t.task_id)}')">&#128100; Change</button>` : ''}</div></div>
         <div class="detail-item"><label>Created By</label><div class="val">${t.created_by_name||'--'}</div></div>
         <div class="detail-item"><label>Due Date</label><div class="val" style="${t.is_overdue?'color:#dc2626':''}">
           ${fmtDate(t.due_date)}${t.is_overdue?' ⚠️':''}
@@ -4494,8 +4494,8 @@ async function loadNotifications() {
       <div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:12px;padding:16px 18px;margin-bottom:16px;display:flex;align-items:center;gap:14px">
         <span style="font-size:28px">&#128683;</span>
         <div>
-          <div style="font-weight:700;font-size:14px;color:#991b1b">Aapne aaj attendance mark nahi ki!</div>
-          <div style="font-size:12px;color:#b91c1c;margin-top:3px">Kripya attendance system mein jaake apna check-in karo.</div>
+          <div style="font-weight:700;font-size:14px;color:#991b1b">You have not marked attendance today!</div>
+          <div style="font-size:12px;color:#b91c1c;margin-top:3px">Please check in through the attendance system.</div>
         </div>
         <a href="/dashboard.html" style="margin-left:auto;background:#dc2626;color:#fff;padding:8px 16px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:700;white-space:nowrap">Mark Now</a>
       </div>`;
@@ -5679,7 +5679,7 @@ async function openPortalAccess(type, row) {
   if (!enable && !current) return;
   const password = prompt('Portal password (blank = keep existing password):') || '';
   if (!current && !password && !row.portal_has_password) {
-    alert('Portal enable karne ke liye password set karna zaroori hai.');
+    alert('A password must be set to enable the portal.');
     return;
   }
   const endpoint = type === 'agent'
@@ -5764,7 +5764,7 @@ async function submitClient() {
   if (document.getElementById('ac_portal_enabled').value === '1' &&
       !document.getElementById('ac_portal_password').value &&
       document.getElementById('ac_portal_password').dataset.hasPassword !== '1') {
-    err.textContent = 'Portal enable karne ke liye password set karein';
+    err.textContent = 'Set a password to enable the portal';
     err.classList.remove('hidden');
     return;
   }
@@ -5876,7 +5876,7 @@ async function submitNewAgent() {
   if (document.getElementById('nag_portal_enabled').value === '1' &&
       !document.getElementById('nag_portal_password').value &&
       document.getElementById('nag_portal_password').dataset.hasPassword !== '1') {
-    document.getElementById('addAgentErr').textContent = 'Portal enable karne ke liye password set karein';
+    document.getElementById('addAgentErr').textContent = 'Set a password to enable the portal';
     document.getElementById('addAgentErr').classList.remove('hidden');
     return;
   }
@@ -6421,7 +6421,7 @@ async function bulkGenerateCompliance() {
   const fy = document.getElementById('all_fy').value;
   if (!fy) { showToast('Select financial year first', 'error'); return; }
   const cin = document.getElementById('ct_co_sel')?.value;
-  if (!cin) { showToast('Company Wise tab me pehle company select karein, phir Generate use karein.', 'error'); return; }
+  if (!cin) { showToast('Select a company in the Company Wise tab first, then use Generate.', 'error'); return; }
   if (!confirm(`Generate applicable compliance for selected company for ${fy}?`)) return;
   const data = await api('/compliance/companies/' + encodeURIComponent(cin) + '/compliances/generate', {
     method: 'POST', body: JSON.stringify({ financial_year: fy })
@@ -6785,7 +6785,7 @@ async function quickAssignCompliance(id, storeKey) {
   const rows = window[storeKey] || [];
   const r = rows.find(x => x.id === id);
   if (!r) return showToast('Record not found', 'error');
-  const assignee = prompt('Employee ID assign karein (example: EMP001):', r.assigned_to_id || '');
+  const assignee = prompt('Enter the employee ID to assign (e.g. EMP001):', r.assigned_to_id || '');
   if (!assignee) return;
   const data = await api('/compliance/compliance-records/' + id + '/assign', { method:'PUT', body:JSON.stringify({ assigned_to_id: assignee }) });
   showToast(data.message, data.success ? 'success' : 'error');
@@ -7052,7 +7052,7 @@ async function loadCompanyTracking() {
     </div></div>
     <div class="card"><div class="card-body">
       <h3 style="margin:0 0 10px 0;font-size:16px">ITR Status</h3>
-      ${data.itr_status ? `<div>${compBadge(data.itr_status.status)} <strong>AY ${h(data.itr_status.assessment_year || '--')}</strong> | Assignee: ${h(data.itr_status.assigned_to_name || '--')}</div>` : '<div class="empty-msg">Income Tax module me linked ITR record nahi mila.</div>'}
+      ${data.itr_status ? `<div>${compBadge(data.itr_status.status)} <strong>AY ${h(data.itr_status.assessment_year || '--')}</strong> | Assignee: ${h(data.itr_status.assigned_to_name || '--')}</div>` : '<div class="empty-msg">No linked ITR record found in the Income Tax module.</div>'}
     </div></div>`;
 }
 
@@ -7062,7 +7062,7 @@ async function loadWorkspaceCompanyList() {
   if (!el) return;
   document.getElementById('ct_company_info').innerHTML = `
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;color:#475569;font-size:13px">
-      Selected FY <strong>${h(fy)}</strong> ke active companies niche dikh rahe hain. Kisi company par click karne se uska full compliance workspace open hoga.
+      Active companies for FY <strong>${h(fy)}</strong> are listed below. Click a company to open its full compliance workspace.
     </div>`;
   el.innerHTML = '<div class="empty-msg">Loading companies...</div>';
   const data = await api('/compliance/companies/workspace-list?financial_year=' + encodeURIComponent(fy));
@@ -7074,7 +7074,7 @@ async function loadWorkspaceCompanyList() {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div>
         <h3 style="margin:0;font-size:16px">Active Companies (${applicable.length})</h3>
-        <div style="font-size:12px;color:#64748b">${notApplicable ? `${notApplicable} future incorporation companies selected FY me applicable nahi hain.` : 'Inactive companies hidden hain.'}</div>
+        <div style="font-size:12px;color:#64748b">${notApplicable ? `${notApplicable} companies incorporated later are not applicable for the selected FY.` : 'Inactive companies are hidden.'}</div>
       </div>
       <button class="btn-sm btn-green" onclick="bulkGenerateCompliance()" style="padding:8px 14px">Bulk Generate ${h(fy)}</button>
     </div>
@@ -7104,7 +7104,7 @@ function openWorkspaceCompany(cin, name) {
 async function bulkGenerateCompliance() {
   const fy = document.getElementById('ct_fy')?.value || getComplianceDefaultFY();
   if (!fy) return showToast('Select financial year first', 'error');
-  if (!confirm(`Selected FY ${fy} ke liye saare active companies ka missing compliance generate karein? Duplicate records create nahi honge.`)) return;
+  if (!confirm(`For FY ${fy}, generate missing compliance for all active companies? Duplicate records will not be created.`)) return;
   const data = await api('/compliance/companies/bulk-generate', {
     method:'POST',
     body: JSON.stringify({ financial_year: fy })
@@ -7196,7 +7196,7 @@ async function loadFYReport() {
 
 function downloadFYReportCsv() {
   const rows = window._fyReportRows || [];
-  if (!rows.length) return showToast('Report load karein pehle', 'error');
+  if (!rows.length) return showToast('Please load the report first', 'error');
   const cols = ['company_name','cin','form_name','form_status','srn_udin','assignee_name','due_date','event_compliance_name','event_date','event_srn_udin','event_assignee_name','director_name','din','kyc_status','kyc_assignee_name'];
   const csv = [cols.join(',')].concat(rows.map(r => cols.map(c => `"${String(r[c] ?? '').replace(/"/g,'""')}"`).join(','))).join('\n');
   const blob = new Blob([csv], { type:'text/csv;charset=utf-8' });
@@ -7256,9 +7256,9 @@ async function loadChatMessages(id,scrollBottom=false){ const data=await api(`/c
 function renderChatMessages(scrollBottom=false){ const box=document.getElementById('chatMessages'); if(!box)return; if(!CHAT.messages.length){box.innerHTML='<div class="chat-empty">No message yet.</div>';return;} const myKey=chatActorKey(); box.innerHTML=CHAT.messages.map(m=>{ const mine=`${m.sender_type}:${m.sender_id}`===myKey; const deleted=!!m.deleted_at; const call=m.message_type==='call_log'; const atts=(m.attachments||[]).map(a=>`<div><a href="${h(a.file_url)}" target="_blank">${h(a.filename||'Attachment')}</a></div>`).join(''); return `<div class="chat-msg ${mine?'mine':''} ${m.client_visible?'client-visible':''}"><div class="chat-msg-meta">${h(m.sender_name||m.sender_type)} - ${call?'Call Log':(m.client_visible?'Client Visible':'Internal')} - ${fmtDate(m.created_at)}</div><div class="chat-msg-body">${deleted?'Message removed':h(m.body||'')}</div>${call&&!deleted?`<div class="chat-msg-meta">Status: ${h(m.call_status||'--')}${m.follow_up_at?' - Follow-up: '+h(new Date(m.follow_up_at).toLocaleString('en-IN')):''}</div>`:''}${atts}</div>`; }).join(''); if(scrollBottom) box.scrollTop=box.scrollHeight; }
 function openNewChat(){ CHAT.activeThread=null; CHAT.messages=[]; CHAT.mentions=[]; CHAT.attachments=[]; ['chatSubject','chatContextSearch','chatClientId','chatLinkedRecord','chatBody','chatMentionSearch'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';}); document.getElementById('chatLinkedModule').value=''; document.getElementById('chatVisibility').value='internal'; document.getElementById('chatMessageType').value='message'; document.getElementById('chatAttachmentInfo').textContent=''; document.getElementById('chatNewFields').classList.remove('hidden'); document.getElementById('chatCloseBtn').classList.add('hidden'); document.getElementById('chatMessages').innerHTML='<div class="chat-empty">Create a thread and send first message.</div>'; renderChatMentionPills(); setChatHeader({subject:'New chat thread'}); showPanel('chat'); }
 function openChatForTask(taskId,clientId,clientName,workName){ openNewChat(); document.getElementById('chatSubject').value=`${workName||'Task'} - ${clientName||clientId||taskId}`; document.getElementById('chatClientId').value=clientId||''; document.getElementById('chatLinkedModule').value='task'; document.getElementById('chatLinkedRecord').value=taskId; document.getElementById('chatContextSearch').value=[clientName,clientId,taskId].filter(Boolean).join(' | '); }
-function closeChatThread(){ showToast('Thread close action backend moderation ke saath next step me add hoga. Abhi thread active rahega.','success'); }
+function closeChatThread(){ showToast('Closing threads will be added with backend moderation in a later update. The thread remains active for now.','success'); }
 function toggleChatCallFields(){ const call=document.getElementById('chatMessageType').value==='call_log'; document.getElementById('chatCallStatus').classList.toggle('hidden',!call); document.getElementById('chatFollowUp').classList.toggle('hidden',!call); }
-async function sendChatMessage(){ const btn=document.getElementById('chatSendBtn'); const body=document.getElementById('chatBody').value.trim(); const visibility=document.getElementById('chatVisibility').value; const clientVisible=visibility==='client'||visibility==='client_team'; const tellAll=visibility==='team_all'||visibility==='client_team'; const clientId=document.getElementById('chatClientId').value.trim(); if(!body&&!CHAT.attachments.length)return showToast('Message required','error'); if(clientVisible&&!clientId&&!CHAT.activeThread?.client_id)return showToast('Client visible message ke liye client select required hai.','error'); btn.disabled=true;btn.textContent='Sending...'; const payload={body,message_type:document.getElementById('chatMessageType').value,client_visible:clientVisible,mention_ids:CHAT.mentions.map(m=>m.emp_id||m.id),attachment_ids:CHAT.attachments.map(a=>a.id),call_status:document.getElementById('chatCallStatus').value,follow_up_at:document.getElementById('chatFollowUp').value||null,tell_all_team:tellAll}; let data; if(!CHAT.activeThread){ payload.subject=document.getElementById('chatSubject').value.trim()||body.slice(0,70); payload.visibility=clientVisible?'client_visible':'internal'; payload.thread_type='work'; payload.client_id=clientId||null; payload.linked_module=document.getElementById('chatLinkedModule').value||null; payload.linked_record_id=document.getElementById('chatLinkedRecord').value||null; payload.linked_task_id=payload.linked_module==='task'?payload.linked_record_id:null; data=await api('/chat/threads',{method:'POST',body:JSON.stringify(payload),cache:false}); } else { data=await api(`/chat/threads/${CHAT.activeThread.id}/messages`,{method:'POST',body:JSON.stringify(payload),cache:false}); } btn.disabled=false;btn.textContent='Send'; if(!data.success)return showToast(data.message||'Message failed','error'); document.getElementById('chatBody').value=''; document.getElementById('chatAttachmentFile').value=''; document.getElementById('chatAttachmentInfo').textContent=''; CHAT.attachments=[]; if(data.thread){CHAT.activeThread=data.thread;document.getElementById('chatNewFields').classList.add('hidden');setChatHeader(CHAT.activeThread);} await loadChatThreads(true); await openChatThread(CHAT.activeThread.id); }
+async function sendChatMessage(){ const btn=document.getElementById('chatSendBtn'); const body=document.getElementById('chatBody').value.trim(); const visibility=document.getElementById('chatVisibility').value; const clientVisible=visibility==='client'||visibility==='client_team'; const tellAll=visibility==='team_all'||visibility==='client_team'; const clientId=document.getElementById('chatClientId').value.trim(); if(!body&&!CHAT.attachments.length)return showToast('Message required','error'); if(clientVisible&&!clientId&&!CHAT.activeThread?.client_id)return showToast('Please select a client for a client-visible message.','error'); btn.disabled=true;btn.textContent='Sending...'; const payload={body,message_type:document.getElementById('chatMessageType').value,client_visible:clientVisible,mention_ids:CHAT.mentions.map(m=>m.emp_id||m.id),attachment_ids:CHAT.attachments.map(a=>a.id),call_status:document.getElementById('chatCallStatus').value,follow_up_at:document.getElementById('chatFollowUp').value||null,tell_all_team:tellAll}; let data; if(!CHAT.activeThread){ payload.subject=document.getElementById('chatSubject').value.trim()||body.slice(0,70); payload.visibility=clientVisible?'client_visible':'internal'; payload.thread_type='work'; payload.client_id=clientId||null; payload.linked_module=document.getElementById('chatLinkedModule').value||null; payload.linked_record_id=document.getElementById('chatLinkedRecord').value||null; payload.linked_task_id=payload.linked_module==='task'?payload.linked_record_id:null; data=await api('/chat/threads',{method:'POST',body:JSON.stringify(payload),cache:false}); } else { data=await api(`/chat/threads/${CHAT.activeThread.id}/messages`,{method:'POST',body:JSON.stringify(payload),cache:false}); } btn.disabled=false;btn.textContent='Send'; if(!data.success)return showToast(data.message||'Message failed','error'); document.getElementById('chatBody').value=''; document.getElementById('chatAttachmentFile').value=''; document.getElementById('chatAttachmentInfo').textContent=''; CHAT.attachments=[]; if(data.thread){CHAT.activeThread=data.thread;document.getElementById('chatNewFields').classList.add('hidden');setChatHeader(CHAT.activeThread);} await loadChatThreads(true); await openChatThread(CHAT.activeThread.id); }
 async function uploadChatAttachment(){ const input=document.getElementById('chatAttachmentFile'); const file=input.files?.[0]; if(!file)return; const fd=new FormData(); fd.append('file',file); document.getElementById('chatAttachmentInfo').textContent='Uploading...'; const data=await api('/chat/attachments',{method:'POST',body:fd,cache:false}); if(!data.success){document.getElementById('chatAttachmentInfo').textContent='';input.value='';return showToast(data.message||'Attachment upload failed','error');} CHAT.attachments.push(data.attachment); document.getElementById('chatAttachmentInfo').textContent=`${CHAT.attachments.length} attachment ready`; }
 function searchChatMentions(){ clearTimeout(CHAT.mentionTimer); CHAT.mentionTimer=setTimeout(async()=>{ const q=document.getElementById('chatMentionSearch').value.trim().replace(/^@/,''); const box=document.getElementById('chatMentionSuggest'); if(q.length<2){box.classList.add('hidden');return;} const data=await api('/chat/mentions/search?q='+encodeURIComponent(q),{cache:false}); if(!data.success||!data.employees?.length){box.classList.add('hidden');return;} box.innerHTML=data.employees.map(e=>`<button onclick="addChatMention('${h(e.emp_id)}','${h(e.name||e.emp_id)}','${h(e.designation||'')}')"><strong>${h(e.name||e.emp_id)}</strong><br><small>${h(e.emp_id)}${e.designation?' - '+h(e.designation):''}</small></button>`).join(''); box.classList.remove('hidden'); },250); }
 function addChatMention(empId,name,designation){ if(!CHAT.mentions.some(m=>m.emp_id===empId))CHAT.mentions.push({emp_id:empId,name,designation}); document.getElementById('chatMentionSearch').value=''; document.getElementById('chatMentionSuggest').classList.add('hidden'); renderChatMentionPills(); }
@@ -7434,7 +7434,7 @@ async function sendChatMessage() {
   const tellAll = visibility === 'team_all' || visibility === 'client_team';
   const clientId = document.getElementById('chatClientId').value.trim();
   if (!body && !CHAT.attachments.length) return showToast('Message required', 'error');
-  if (clientVisible && !clientId && !CHAT.activeThread?.client_id) return showToast('Client visible message ke liye client select required hai.', 'error');
+  if (clientVisible && !clientId && !CHAT.activeThread?.client_id) return showToast('Please select a client for a client-visible message.', 'error');
   btn.disabled = true; btn.textContent = 'Sending...';
   const payload = {
     body,
@@ -7589,7 +7589,7 @@ async function loadGSTMeta() {
     if (data.verification_provider_configured) {
       notice.classList.add('hidden');
     } else {
-      notice.textContent = 'GST live verification/sync ke liye official GST/GSP API provider abhi configure nahi hai. Existing tracker manual mode me chalega.';
+      notice.textContent = 'No official GST/GSP API provider is configured for live verification/sync yet. The tracker will run in manual mode.';
       notice.classList.remove('hidden');
     }
   }
@@ -7813,7 +7813,7 @@ async function loadGSTUnassigned() {
       <div class="metric"><strong>${h(GST_MONTHS.find(([m]) => String(m) === String(taxMonth))?.[1] || '')} ${h(taxYear || '')}</strong><span>Period</span></div>`;
   }
   if (!clients.length) {
-    tb.innerHTML = '<tr><td colspan="6" class="empty-msg">Selected month ke liye sab GST filing tasks assigned hain</td></tr>';
+    tb.innerHTML = '<tr><td colspan="6" class="empty-msg">All GST filing tasks for the selected month are assigned</td></tr>';
     return;
   }
   tb.innerHTML = clients.map(c => {
@@ -8406,9 +8406,9 @@ async function openGSTPortalLogin(id) {
   if (!data.success) return showToast(data.message || 'GST autofill token failed', 'error');
   const opened = window.open(data.extension_url_hint || data.login_url, '_blank', 'noopener');
   if (!opened) {
-    return showToast('Popup blocked. Browser popup allow karke dobara Login click karein.', 'error');
+    return showToast('Popup blocked. Please allow popups in your browser and click Login again.', 'error');
   }
-  showToast('GST login page open ho gaya. Chrome extension installed hoga to fields auto-fill honge; captcha/login manual rahega.', 'success');
+  showToast('GST login page opened. If the Chrome extension is installed, fields will be auto-filled; captcha and login remain manual.', 'success');
 }
 
 // ── DIRECTOR SEARCH ───────────────────────────────────────────
@@ -8681,9 +8681,9 @@ async function initOfficeApp() {
 
 if (token) { initOfficeApp(); }
 </script>
-<script src="/assets/income-tax.js?v=20260703-itr-column-sync-1"></script>
-<script src="/assets/pf-esic.js?v=20260603-1"></script>
+<script src="/assets/income-tax.js?v=20261216-en"></script>
+<script src="/assets/pf-esic.js?v=20261216-en"></script>
 <script src="/assets/trademarks.js?v=20260619-2"></script>
-<script src="/assets/mca-filing.js?v=20260624-links"></script>
+<script src="/assets/mca-filing.js?v=20261216-en"></script>
 </body>
 </html>

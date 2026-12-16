@@ -63,7 +63,7 @@
 
   function employeeOptions() {
     const src = document.getElementById('upd_assign_to');
-    return src ? src.innerHTML : '<option value="">-- khud --</option>';
+    return src ? src.innerHTML : '<option value="">-- Self --</option>';
   }
 
   // ── 1. Task view ────────────────────────────────────────────
@@ -74,7 +74,7 @@
     let html = '';
     if (data.parent) {
       const p = data.parent;
-      html += `<div class="wf-parent">&#129513; Ye stage hai: <b>${esc(p.stage_name)}</b>, job
+      html += `<div class="wf-parent">&#129513; This is stage <b>${esc(p.stage_name)}</b> of job
         <a href="#" onclick="viewTask('${jsq(p.parent_task_id)}');return false"><b>${esc(p.parent_task_id)}</b></a>
         (${esc(p.work_name)}, ${esc(p.legal_name || p.business_name || '')}). Job owner: ${esc(p.assigned_to_name || '--')}</div>`;
     }
@@ -84,10 +84,10 @@
       const pct = j.total ? Math.round((j.done * 100) / j.total) : 0;
       html += `<div class="wf-card"><h4><span>&#129513; Job stages: ${j.done}/${j.total} done</span></h4>
         <div class="wf-bar"><span style="width:${pct}%"></span></div>
-        ${j.stages.some((s) => !['Completed', 'Cancelled'].includes(s.status)) ? `<div class="wf-all">&#128100; Saare khule stages ek saath do:
-          <select class="wf-all-sel"><option value="">-- employee chuno --</option>${empOptions('')}</select>
+        ${j.stages.some((s) => !['Completed', 'Cancelled'].includes(s.status)) ? `<div class="wf-all">&#128100; Assign all open stages to:
+          <select class="wf-all-sel"><option value="">-- Select employee --</option>${empOptions('')}</select>
           <button class="btn-sm btn-edit" onclick="WF.assignAll(this,'${jsq(t.task_id)}')">Assign</button></div>` : ''}
-        <table class="wf-tbl"><thead><tr><th>#</th><th>Stage</th><th>Kiske paas</th><th>Status</th><th>Due</th><th></th></tr></thead><tbody>
+        <table class="wf-tbl"><thead><tr><th>#</th><th>Stage</th><th>Assigned to</th><th>Status</th><th>Due</th><th></th></tr></thead><tbody>
         ${j.stages.map((s, i) => {
           const done = ['Completed', 'Cancelled'].includes(s.status);
           return `<tr><td>${s.is_extra ? '+' : i + 1}</td><td>${esc(s.stage_name)}${s.is_extra ? ' <small style="color:#64748b">(sub-task)</small>' : ''}</td>
@@ -99,14 +99,14 @@
         }).join('')}
         </tbody></table>
         ${isOpen ? addForm(t.task_id) : ''}
-        <div style="font-size:11px;color:#64748b;margin-top:6px">Har stage alag task hai: "Kiske paas" mein naam badlo to wahin turant reassign ho jata hai (ya "Update / Assign" se status bhi badlo), uski list mein dikhega aur usi ke kaam mein ginega. Job tabhi complete hogi jab saare stages ho jayenge.</div>
+        <div style="font-size:11px;color:#64748b;margin-top:6px">Each stage is a separate task. Change the name under "Assigned to" to reassign it instantly, or use "Update / Assign" to change its status as well. The stage appears in that employee's task list and counts towards their work. The job completes only when all stages are done.</div>
       </div>`;
     } else if (!data.parent && isOpen) {
       const f = await flows();
       const flow = (f.flows || []).find((x) => x.enabled && x.stages.length && x.work_names.some((w) => w.toLowerCase() === String(t.work_name || '').toLowerCase()));
       html += `<div class="wf-card"><h4><span>&#129513; Stages / sub-tasks</span>
-        ${flow ? `<button class="btn-sm btn-green" onclick="WF.applyFlow('${jsq(t.task_id)}')">"${esc(flow.name)}" ke ${flow.stages.length} stages lagao</button>` : ''}</h4>
-        <div style="font-size:12px;color:#64748b">Is kaam ko hisson mein baantna ho to sub-task jodo.</div>
+        ${flow ? `<button class="btn-sm btn-green" onclick="WF.applyFlow('${jsq(t.task_id)}')">"${esc(flow.name)}": add ${flow.stages.length} stages</button>` : ''}</h4>
+        <div style="font-size:12px;color:#64748b">To split this work into parts, add sub-tasks.</div>
         ${addForm(t.task_id)}</div>`;
     }
     box.innerHTML = html;
@@ -121,7 +121,7 @@
     const list = empList();
     if (!list.length) return esc(s.assigned_to_name || '--');
     const known = list.some((e) => e.emp_id === s.assigned_to_id);
-    return `<select class="wf-who" title="Naam badlo = turant reassign" data-task="${esc(s.task_id)}" data-cur="${esc(s.assigned_to_id || '')}" onchange="WF.reassign(this)">
+    return `<select class="wf-who" title="Change to reassign instantly" data-task="${esc(s.task_id)}" data-cur="${esc(s.assigned_to_id || '')}" onchange="WF.reassign(this)">
       ${known ? '' : `<option value="${esc(s.assigned_to_id || '')}" selected>${esc(s.assigned_to_name || '--')}</option>`}${empOptions(s.assigned_to_id)}</select>`;
   }
   async function putAssign(taskId, sel) {
@@ -137,19 +137,19 @@
       sel.dataset.cur = sel.value;
       sel.classList.add('wf-saved');
       setTimeout(() => sel.classList.remove('wf-saved'), 1500);
-      toast(`${taskId} ab ${sel.options[sel.selectedIndex].textContent.trim()} ke paas`, 'success');
+      toast(`${taskId} reassigned to ${sel.options[sel.selectedIndex].textContent.trim()}`, 'success');
       refresh();
     } catch (e) {
       sel.value = sel.dataset.cur;
-      toast(e.message || 'Reassign nahi hua', 'error');
+      toast(e.message || 'Reassign failed', 'error');
     } finally { sel.disabled = false; }
   }
   async function assignAll(btn, jobId) {
     const box = btn.closest('.wf-card');
     const pick = box.querySelector('.wf-all-sel');
-    if (!pick.value) { toast('Pehle employee chuno', 'error'); return; }
+    if (!pick.value) { toast('Please select an employee', 'error'); return; }
     const sels = [...box.querySelectorAll('.wf-who')].filter((x) => x.dataset.cur !== pick.value);
-    if (!sels.length) { toast('Saare stages pehle se usi ke paas hain', 'success'); return; }
+    if (!sels.length) { toast('All open stages are already assigned to this employee', 'success'); return; }
     btn.disabled = true;
     let ok = 0; const fails = [];
     for (const x of sels) {
@@ -157,15 +157,15 @@
       try { await putAssign(x.dataset.task, x); x.dataset.cur = x.value; ok++; } catch (e) { x.value = x.dataset.cur; fails.push(x.dataset.task); }
     }
     btn.disabled = false;
-    toast(`${ok} stages ${pick.options[pick.selectedIndex].textContent.trim()} ko diye${fails.length ? `, ${fails.length} nahi hue` : ''}`, fails.length ? 'error' : 'success');
+    toast(`${ok} stages assigned to ${pick.options[pick.selectedIndex].textContent.trim()}${fails.length ? `, ${fails.length} failed` : ''}`, fails.length ? 'error' : 'success');
     refresh();
   }
 
   function addForm(taskId) {
     return `<div class="wf-add" data-task="${esc(taskId)}">
-      <input type="text" maxlength="200" placeholder="Naya sub-task, jaise: Client se bank statement lena" class="wf-name">
+      <input type="text" maxlength="200" placeholder="New sub-task, e.g. Collect bank statement from client" class="wf-name">
       <select class="wf-emp">${employeeOptions()}</select>
-      <input type="date" class="wf-due" title="Due date (khali = job ki due date)">
+      <input type="date" class="wf-due" title="Due date (blank = job due date)">
       <button class="btn-sm btn-view" type="button" onclick="WF.addSubtask(this)">+ Sub-task</button></div>`;
   }
 
@@ -173,7 +173,7 @@
     const wrap = btn.closest('.wf-add');
     const taskId = wrap.dataset.task;
     const name = wrap.querySelector('.wf-name').value.trim();
-    if (!name) { toast('Sub-task ka naam likho', 'error'); return; }
+    if (!name) { toast('Please enter a sub-task name', 'error'); return; }
     btn.disabled = true;
     try {
       const d = await call(`/tasks/${encodeURIComponent(taskId)}/subtasks`, {
@@ -236,7 +236,7 @@
     table.dataset.wfSwitch = '1';
     const bar = document.createElement('div');
     bar.style.cssText = 'font-size:12px;color:#475569;margin:0 0 6px;display:flex;justify-content:flex-end';
-    bar.innerHTML = `<label style="cursor:pointer;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" ${isFlat() ? 'checked' : ''}> Stages alag dikhao</label>`;
+    bar.innerHTML = `<label style="cursor:pointer;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" ${isFlat() ? 'checked' : ''}> Show stages separately</label>`;
     bar.querySelector('input').onchange = (e) => {
       try { localStorage.setItem(FLAT_KEY, e.target.checked ? '1' : '0'); } catch (err) { /* ignore */ }
       refresh();
@@ -268,9 +268,9 @@
   function badge(t, kids, child) {
     if (child && !t.job_total) return '';
     if (t.job_total) {
-      const now = t.current_stage ? ` &middot; Abhi: ${esc(t.current_stage)}${t.current_stage_with ? ' (' + esc(t.current_stage_with) + ')' : ''}` : ' &middot; Saare stages ho gaye';
+      const now = t.current_stage ? ` &middot; Current: ${esc(t.current_stage)}${t.current_stage_with ? ' (' + esc(t.current_stage_with) + ')' : ''}` : ' &middot; All stages done';
       const label = `${kids} stage${kids === 1 ? '' : 's'}`;
-      return `<br><span class="wf-chip job" title="Job card kholo" onclick="viewTask('${jsq(t.task_id)}')">&#129513; Stages ${t.job_done || 0}/${t.job_total}</span>
+      return `<br><span class="wf-chip job" title="Open job card" onclick="viewTask('${jsq(t.task_id)}')">&#129513; Stages ${t.job_done || 0}/${t.job_total}</span>
         <small style="color:#64748b">${now}</small>
         ${kids ? `<br><button type="button" class="wf-chip" style="border:1px solid #c4b5fd;background:#fff;color:#5b21b6" data-open="0" data-label="${esc(label)}" onclick="WF.toggle(this,'${jsq(t.task_id)}')">&#9656; ${esc(label)}</button>` : ''}`;
     }
@@ -294,8 +294,8 @@
     const panel = document.createElement('div');
     panel.className = 'panel';
     panel.id = 'panel-workflows';
-    panel.innerHTML = `<div class="page-title"><span>Work Flows <small>Kaunsa kaam kin stages mein hota hai. Ye work name assign hote hi har stage ka alag task ban jata hai.</small></span>
-      <span><button class="btn-sm btn-view" onclick="WF.newFlow()">+ Naya Flow</button></span></div><div id="wfmList">Loading...</div>`;
+    panel.innerHTML = `<div class="page-title"><span>Work Flows <small>Define the stages for each type of work. When a matching work name is assigned, a separate task is created for every stage.</small></span>
+      <span><button class="btn-sm btn-view" onclick="WF.newFlow()">+ New Flow</button></span></div><div id="wfmList">Loading...</div>`;
     dash.parentElement.appendChild(panel);
     // Tracker: every job of a flow (e.g. Annual Filing) as one row, stage by stage.
     const sbt = document.createElement('div');
@@ -307,9 +307,9 @@
     const tp = document.createElement('div');
     tp.className = 'panel';
     tp.id = 'panel-wftracker';
-    tp.innerHTML = `<div class="page-title"><span>Filing Tracker <small>Har company ka kaam, stage by stage. Hara = ho gaya, laal = due date nikal gayi.</small></span>
+    tp.innerHTML = `<div class="page-title"><span>Filing Tracker <small>Each company's work, stage by stage. Green = done, red = overdue.</small></span>
       <span><select id="wftFlow" onchange="WF.loadTracker(this.value)" style="padding:6px 8px;border-radius:6px;border:1px solid #cbd5e1"></select>
-      <input id="wftSearch" placeholder="Company dhundho" oninput="WF.filterTracker(this.value)" style="padding:6px 8px;border-radius:6px;border:1px solid #cbd5e1"></span></div>
+      <input id="wftSearch" placeholder="Search company" oninput="WF.filterTracker(this.value)" style="padding:6px 8px;border-radius:6px;border:1px solid #cbd5e1"></span></div>
       <div id="wftBody" style="overflow:auto">Loading...</div>`;
     dash.parentElement.appendChild(tp);
     const original = window.showPanel;
@@ -339,10 +339,10 @@
       const d = await call('/work-flows/tracker' + (flowId ? '?flow_id=' + encodeURIComponent(flowId) : ''));
       const sel = document.getElementById('wftFlow');
       sel.innerHTML = (d.flows || []).map((f) => `<option value="${esc(f.id)}"${d.flow && String(f.id) === String(d.flow.id) ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
-      if (!d.flow) { body.innerHTML = 'Koi flow nahi.'; return; }
+      if (!d.flow) { body.innerHTML = 'No flows found.'; return; }
       const cols = d.flow.stages;
       const done = d.jobs.filter((j) => j.status === 'Completed').length;
-      body.innerHTML = `<div style="font-size:12.5px;margin:0 0 8px;color:#475569">${d.jobs.length} jobs &middot; ${done} complete &middot; ${d.jobs.length - done} baaki</div>
+      body.innerHTML = `<div style="font-size:12.5px;margin:0 0 8px;color:#475569">${d.jobs.length} jobs &middot; ${done} complete &middot; ${d.jobs.length - done} pending</div>
         <table class="wf-tbl" style="background:#fff"><thead><tr><th>Company</th><th>Job</th>${cols.map((c) => `<th>${esc(c.stage_name)}</th>`).join('')}<th>Extra</th></tr></thead><tbody>
         ${d.jobs.map((j) => {
           const bySeq = new Map(j.stages.filter((s) => !s.is_extra).map((s) => [Number(s.seq), s]));
@@ -367,18 +367,18 @@
   function flowForm(fl) {
     const id = fl.id || '';
     return `<div class="wfm-flow" data-id="${esc(id)}">
-      <div class="wfm-row"><div><label>Flow ka naam</label><input class="wfm-name" value="${esc(fl.name || '')}" maxlength="200"></div>
-        <div><label>Work names (har line mein ek; inme se koi assign hote hi stages banenge)</label><textarea class="wfm-works" style="min-height:60px">${esc((fl.work_names || []).join('\n'))}</textarea></div></div>
-      <label>Stages, kram se (har line mein ek stage; chahein to: Stage | Department | Group)</label>
+      <div class="wfm-row"><div><label>Flow name</label><input class="wfm-name" value="${esc(fl.name || '')}" maxlength="200"></div>
+        <div><label>Work names (one per line; stages are created when any of these is assigned)</label><textarea class="wfm-works" style="min-height:60px">${esc((fl.work_names || []).join('\n'))}</textarea></div></div>
+      <label>Stages, in order (one per line; optional: Stage | Department | Group)</label>
       <textarea class="wfm-stages">${esc(stagesText(fl.stages || []))}</textarea>
-      <label><input type="checkbox" class="wfm-enabled" style="width:auto" ${fl.enabled === false ? '' : 'checked'}> Chalu (enabled)</label>
+      <label><input type="checkbox" class="wfm-enabled" style="width:auto" ${fl.enabled === false ? '' : 'checked'}> Enabled</label>
       <button class="btn-sm btn-green" onclick="WF.saveFlow(this)">Save</button></div>`;
   }
 
   async function loadMaster() {
     const el = document.getElementById('wfmList');
     const f = await flows(true);
-    el.innerHTML = (f.flows || []).map(flowForm).join('') || 'Abhi koi flow nahi.';
+    el.innerHTML = (f.flows || []).map(flowForm).join('') || 'No flows yet.';
   }
 
   function newFlow() {

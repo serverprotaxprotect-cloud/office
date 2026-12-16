@@ -194,7 +194,7 @@
         ${esc(format.release_note || '')}<br>
         <span style="font-weight:600">${esc(format.applicability_note || 'Only for Small Private Limited Company. Not for Public Company and not for Section 8 Company.')}</span>
       </div>
-      ${format.is_available ? annualWorkspaceHtml() : `<div class="mca-card"><b>Format not available</b><p class="mca-muted" style="margin-top:8px">FY ${esc(state.financialYear)} ke liye report format abhi release nahi hua hai. Super Admin release karega tab yahan company list aur documents enable honge.</p></div>`}`;
+      ${format.is_available ? annualWorkspaceHtml() : `<div class="mca-card"><b>Format not available</b><p class="mca-muted" style="margin-top:8px">FY ${esc(state.financialYear)} report format has not been released yet. The company list and documents will be enabled here once the Super Admin releases it.</p></div>`}`;
     if (format.is_available) renderCompanyList();
   }
 
@@ -204,7 +204,7 @@
           <div class="mca-top">
             <div>
               <h3 style="margin:0 0 4px">Companies</h3>
-              <small class="mca-muted">GeeBharat company master se data load hota hai</small>
+              <small class="mca-muted">Data is loaded from the GeeBharat company master</small>
             </div>
             <button class="mca-btn" onclick="mcaReloadCompanies()">Load</button>
           </div>
@@ -219,7 +219,7 @@
           <div id="mcaCompanyList" class="mca-list"><div class="mca-muted" style="padding:14px">Loading...</div></div>
         </div>
         <div id="mcaWorkspace" class="mca-card">
-          <div class="mca-muted">Financial year ke liye company select karke annual filing report workspace open karein.</div>
+          <div class="mca-muted">Select a company for the financial year to open the annual filing report workspace.</div>
         </div>
       </div>`;
   }
@@ -388,7 +388,7 @@
           <button class="mca-btn dark" onclick="mcaPrintPreview()">Print / Save PDF</button>
         </div>
       </div>
-      <div id="mcaPreview" class="mca-doc-preview"><div class="mca-muted" style="padding:18px">Preview generate karein.</div></div>`;
+      <div id="mcaPreview" class="mca-doc-preview"><div class="mca-muted" style="padding:18px">Generate a preview.</div></div>`;
   }
 
   function table(headers, rows) {

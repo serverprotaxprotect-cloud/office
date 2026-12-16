@@ -233,7 +233,7 @@
           <span id="workProgressTitle">Worked --</span>
           <span id="workProgressNeed">Need --</span>
         </div>
-        <div class="work-progress-sub" id="workProgressSub">Punch IN ke baad live hours yahan dikhega.</div>
+        <div class="work-progress-sub" id="workProgressSub">Live hours will appear here after you punch IN.</div>
         <div class="work-progress-bar"><div class="work-progress-fill" id="workProgressFill"></div></div>
       </div>
     </div>
@@ -467,13 +467,13 @@
         <img src="/icons/icon-192.png" style="width:52px;height:52px;border-radius:12px;flex-shrink:0;" />
         <div>
           <div style="font-weight:700;font-size:14px;color:#1e293b;">Gee Bharat Attendance</div>
-          <div style="font-size:12px;color:#64748b;margin-top:2px;">Home screen pe add karein — bilkul native app jaisa</div>
+          <div style="font-size:12px;color:#64748b;margin-top:2px;">Add to your home screen for a native app experience</div>
         </div>
       </div>
       <button id="pwaInstallBtn" class="btn-primary" style="margin-bottom:10px;">&#8681; Home Screen Pe Install Karein</button>
       <div id="iosInstallHint" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;font-size:12px;color:#1d4ed8;line-height:1.8;">
-        iPhone/iPad pe install karne ke liye:<br/>
-        Safari mein <strong>Share (&#x1F4E4;)</strong> → <strong>"Add to Home Screen"</strong> tap karo
+        To install on iPhone/iPad:<br/>
+        In Safari, tap <strong>Share (&#x1F4E4;)</strong> → <strong>"Add to Home Screen"</strong>
       </div>
     </div>
 
@@ -663,7 +663,7 @@
 </div>
 
 <script src="/assets/auth-session.js"></script>
-<script src="/assets/claude-desk.js?v=20261216-5"></script>
+<script src="/assets/claude-desk.js?v=20261216-6"></script>
 <script src="/assets/simplewebauthn-browser.umd.min.js"></script>
 <script>
 // ── Auth guard ──────────────────────────────────────────
@@ -974,7 +974,7 @@ async function markAttendance(action) {
   let latitude = null, longitude = null, address = null, accuracy_meters = null;
 
   if (!navigator.geolocation) {
-    showToast('Aapka browser GPS support nahi karta. Kisi aur device se try karein.', 'error');
+    showToast('Your browser does not support GPS. Please try another device.', 'error');
     await loadToday();
     return;
   }
@@ -987,8 +987,8 @@ async function markAttendance(action) {
 
   } catch (geoErr) {
     const msg = geoErr.code === 1
-      ? 'Location permission denied hai. Settings mein GPS allow karein, tab attendance mark karein.'
-      : 'GPS location nahi mili. Bahar jaake try karein ya GPS on karein.';
+      ? 'Location permission denied. Please allow GPS in settings, then mark attendance.'
+      : 'Could not get GPS location. Please turn on GPS or try from an open area.';
     showToast(msg, 'error');
     await loadToday();
     return;
@@ -1206,8 +1206,8 @@ function updateWorkProgress() {
   document.getElementById('workProgressTitle').textContent = `Worked ${minutesLabel(worked)}`;
   document.getElementById('workProgressNeed').textContent = `Full day ${minutesLabel(target)}`;
   document.getElementById('workProgressSub').textContent = enough
-    ? `Full day working hour complete. Ab OUT karne par half day ka risk nahi hai.`
-    : `${minutesLabel(target - worked)} aur rukna better hai, warna half/short day lag sakta hai.`;
+    ? `Full-day working hours complete. Marking OUT now will not count as a half day.`
+    : `${minutesLabel(target - worked)} more is recommended, otherwise it may count as a half/short day.`;
   document.getElementById('workProgressFill').style.width = `${pct}%`;
 }
 
@@ -1382,15 +1382,15 @@ async function submitAttRequest() {
   const inTime = document.getElementById('req_in_time').value || null;
   const outTime = document.getElementById('req_out_time').value || null;
   if (!reason) {
-    msg.className = 'alert alert-error'; msg.textContent = 'Reason likhna zaroori hai.';
+    msg.className = 'alert alert-error'; msg.textContent = 'Reason is required.';
     msg.style.display = 'block'; return;
   }
   if ((type === 'full' || type === 'missed_in' || type === 'late_correction') && !inTime) {
-    msg.className = 'alert alert-error'; msg.textContent = 'Check-in time required hai.';
+    msg.className = 'alert alert-error'; msg.textContent = 'Check-in time is required.';
     msg.style.display = 'block'; return;
   }
   if ((type === 'full' || type === 'missed_out') && !outTime) {
-    msg.className = 'alert alert-error'; msg.textContent = 'Check-out time required hai.';
+    msg.className = 'alert alert-error'; msg.textContent = 'Check-out time is required.';
     msg.style.display = 'block'; return;
   }
   msg.style.display = 'none';
@@ -1437,7 +1437,7 @@ async function loadMyRequests() {
   try {
     const data = await api('/attendance/my-requests');
     if (!data.success || !data.requests.length) {
-      list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:12px 0;">Koi request nahi hai abhi tak</p>';
+      list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:12px 0;">No requests yet</p>';
       return;
     }
     list.innerHTML = data.requests.map(r => {
@@ -1576,7 +1576,7 @@ async function loadNotifications(silent = false) {
 function renderNotifList(notifs) {
   const list = document.getElementById('notifList');
   if (!notifs.length) {
-    list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:24px 0;">Koi notification nahi hai</p>';
+    list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:24px 0;">No notifications</p>';
     return;
   }
   list.innerHTML = notifs.map(n => {
@@ -1643,7 +1643,7 @@ async function loadMySalary() {
   try {
     const data = await api('/salary/my-salary');
     if (!data.success || !data.salary.length) {
-      list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:16px 0;">Koi salary record nahi mila</p>';
+      list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:16px 0;">No salary records found</p>';
       return;
     }
     list.innerHTML = data.salary.map(s => {
@@ -1857,7 +1857,7 @@ async function loadLeaveHistory() {
   try {
     const data = await api('/leave/my-leaves');
     if (!data.success || !data.leaves.length) {
-      list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:16px 0;">Koi leave history nahi hai</p>';
+      list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:16px 0;">No leave history</p>';
       return;
     }
     list.innerHTML = data.leaves.map(l => {
@@ -2350,7 +2350,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 window.addEventListener('appinstalled', () => {
   const card = document.getElementById('pwaCard');
   if (card) card.style.display = 'none';
-  showToast('App install ho gaya! Home screen check karein. ✅', 'success');
+  showToast('App installed. Please check your home screen. ✅', 'success');
 });
 
 // ── Register Service Worker ───────────────────────────────────

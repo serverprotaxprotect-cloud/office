@@ -186,7 +186,7 @@ router.post('/approve-all', adminAuth, async (req, res) => {
        WHERE month=$2 AND year=$3 AND calculation_status='Calculated'`,
       [req.admin.name, month, year]
     );
-    res.json({ success: true, message: `${r.rowCount} employees ka salary approved` });
+    res.json({ success: true, message: `Salary approved for ${r.rowCount} employees` });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error' });
   }
@@ -276,7 +276,7 @@ router.get('/my-slip', authMiddleware, async (req, res) => {
       db.query(`SELECT emp_id, name, formal_name, designation, date_of_joining FROM emplist WHERE emp_id=$1`, [emp_id]),
       getSettings()
     ]);
-    if (!salRow.rows.length) return res.status(404).json({ success: false, message: 'Is mahine ka salary record abhi nahi hai' });
+    if (!salRow.rows.length) return res.status(404).json({ success: false, message: 'No salary record found for this month' });
     res.json({ success: true, slip: salRow.rows[0], employee: empRow.rows[0], hr_name: cfg.HR_SIGNATORY_NAME || '' });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error' });

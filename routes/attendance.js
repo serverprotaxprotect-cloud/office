@@ -234,10 +234,10 @@ router.post('/mark', authMiddleware, async (req, res) => {
     const hasOUT = existing.rows.some(p => p.action === 'OUT');
 
     if (upperAction === 'IN') {
-      if (hasIN) return res.status(400).json({ success: false, message: 'Aaj aap IN pehle se mark kar chuke hain. Ek din mein sirf ek baar IN allowed hai.' });
+      if (hasIN) return res.status(400).json({ success: false, message: 'You have already marked IN today. Only one IN is allowed per day.' });
     } else {
-      if (!hasIN)  return res.status(400).json({ success: false, message: 'Pehle IN punch karo, tab OUT kar sakte hain.' });
-      if (hasOUT)  return res.status(400).json({ success: false, message: 'Aaj aap OUT pehle se mark kar chuke hain. Ek din mein sirf ek baar OUT allowed hai.' });
+      if (!hasIN)  return res.status(400).json({ success: false, message: 'Please mark IN before marking OUT.' });
+      if (hasOUT)  return res.status(400).json({ success: false, message: 'You have already marked OUT today. Only one OUT is allowed per day.' });
 
       const punchOutBlock = await checkPunchOutBlock(req.user);
       if (punchOutBlock.blocked) {
@@ -305,7 +305,7 @@ router.post('/mark', authMiddleware, async (req, res) => {
       if (!withinGeofence)
         return res.status(400).json({
           success: false,
-          message: `Aap office se bahut door hain (${Math.round(distanceMeters)} meters). Attendance sirf ${geofenceRadius} meter ke andar mark ho sakti hai.`,
+          message: `You are too far from the office (${Math.round(distanceMeters)} meters). Attendance can only be marked within ${geofenceRadius} meters.`,
           distance_meters: Math.round(distanceMeters),
           allowed_radius: geofenceRadius
         });
@@ -591,7 +591,7 @@ router.post('/request', authMiddleware, async (req, res) => {
   if (!reason) return res.status(400).json({ success: false, message: 'Reason required' });
   const today = todayIST();
   if (request_date > today)
-    return res.status(400).json({ success: false, message: 'Future date ke liye request allowed nahi hai' });
+    return res.status(400).json({ success: false, message: 'Requests are not allowed for future dates' });
   try {
     await ensureRequestsTable();
     // OUT must be after IN (the common mistake is entering AM instead of PM). For a single time, compare with the day's existing punch.
@@ -609,13 +609,13 @@ router.post('/request', authMiddleware, async (req, res) => {
       [emp_id, request_date]
     );
     if (existing.rows.length > 0)
-      return res.status(400).json({ success: false, message: 'Is date ke liye pehle se ek request pending hai' });
+      return res.status(400).json({ success: false, message: 'A request for this date is already pending' });
     await db.query(
       `INSERT INTO attendance_requests (emp_id, employee_name, request_date, check_in_time, check_out_time, reason)
        VALUES ($1,$2,$3,$4,$5,$6)`,
       [emp_id, formal_name || name, request_date, check_in_time || null, check_out_time || null, reason]
     );
-    res.json({ success: true, message: 'Request submit ho gayi! HR/Manager se approval ka wait karo.' });
+    res.json({ success: true, message: 'Request submitted. Awaiting approval from HR/Manager.' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Server error' });

@@ -545,15 +545,15 @@ router.post('/:id/apply-flow', authMiddleware, async (req, res) => {
     await workFlow.ensureDefaults(conn, req.user.organization_id);
     const parent = await loadTaskForUpdate(conn, req.params.id);
     if (!canManageJob(req.user, parent)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
-    if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('Task band ho chuka hai'); e.statusCode = 400; throw e; }
+    if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('This task is already closed'); e.statusCode = 400; throw e; }
     const flows = await workFlow.listFlows(conn, req.user.organization_id);
     const flow = req.body.flow_id
       ? flows.find(f => String(f.id) === String(req.body.flow_id) && f.enabled)
       : await workFlow.findFlowForWork(conn, req.user.organization_id, parent.work_name);
-    if (!flow || !flow.stages.length) { const e = new Error('Is work ke liye koi Work Flow nahi mila'); e.statusCode = 404; throw e; }
+    if (!flow || !flow.stages.length) { const e = new Error('No work flow is set up for this work'); e.statusCode = 404; throw e; }
     const created = await workFlow.applyFlow(conn, req.user, parent, flow, req.body.link || null, { financial_year: req.body.financial_year || null });
     await conn.query('COMMIT');
-    res.json({ success: true, message: `${created.length} stages bane`, stages: created });
+    res.json({ success: true, message: `${created.length} stages created`, stages: created });
   } catch (err) {
     try { await conn.query('ROLLBACK'); } catch {}
     if (!err.statusCode) console.error('[work flow] apply:', err);
@@ -564,18 +564,18 @@ router.post('/:id/apply-flow', authMiddleware, async (req, res) => {
 // Add an extra sub-task to a job (after or besides the fixed stages).
 router.post('/:id/subtasks', authMiddleware, async (req, res) => {
   const stageName = workFlow.clean(req.body.stage_name || req.body.work_name, 200);
-  if (!stageName) return res.status(400).json({ success: false, message: 'Sub-task ka naam likho' });
+  if (!stageName) return res.status(400).json({ success: false, message: 'Please enter a sub-task name' });
   const conn = await db.pool.connect();
   try {
     await conn.query('BEGIN');
     await workFlow.ensureTables();
     const parent = await loadTaskForUpdate(conn, req.params.id);
     if (!canManageJob(req.user, parent)) { const e = new Error('Access denied'); e.statusCode = 403; throw e; }
-    if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('Task band ho chuka hai'); e.statusCode = 400; throw e; }
+    if (['Completed', 'Cancelled'].includes(parent.status)) { const e = new Error('This task is already closed'); e.statusCode = 400; throw e; }
     let assignee = null;
     if (req.body.assigned_to_id) {
       const e = await conn.query(`SELECT emp_id, formal_name, name FROM emplist WHERE emp_id=$1 AND status='Active'`, [req.body.assigned_to_id]);
-      if (!e.rows.length) { const er = new Error('Employee nahi mila'); er.statusCode = 400; throw er; }
+      if (!e.rows.length) { const er = new Error('Employee not found'); er.statusCode = 400; throw er; }
       assignee = { id: e.rows[0].emp_id, name: e.rows[0].formal_name || e.rows[0].name };
     }
     const max = await conn.query(`SELECT COALESCE(MAX(seq),0)::int AS m FROM task_stage_links WHERE parent_task_id=$1`, [parent.task_id]);
@@ -586,10 +586,10 @@ router.post('/:id/subtasks', authMiddleware, async (req, res) => {
     await conn.query('COMMIT');
     if (created.assigned_to_id !== req.user.emp_id) {
       await createNotif(created.assigned_to_id, 'task_assigned', '📋 Naya Sub-task',
-        `"${stageName}" (job: ${parent.work_name}, ${parent.legal_name || parent.business_name || parent.task_id}) aapko diya gaya by ${req.user.formal_name || req.user.name}`,
+        `"${stageName}" (job: ${parent.work_name}, ${parent.legal_name || parent.business_name || parent.task_id}) assigned to you by ${req.user.formal_name || req.user.name}`,
         created.task_id).catch(() => {});
     }
-    res.json({ success: true, message: 'Sub-task ban gaya', task: created });
+    res.json({ success: true, message: 'Sub-task created', task: created });
   } catch (err) {
     try { await conn.query('ROLLBACK'); } catch {}
     if (!err.statusCode) console.error('[work flow] subtask:', err);
@@ -611,10 +611,10 @@ router.post('/:id/link-stage', authMiddleware, async (req, res) => {
     const child = await loadTaskForUpdate(conn, childId);
     if (child.task_id === parent.task_id) { const e = new Error('Same task'); e.statusCode = 400; throw e; }
     // A job may hold sub-jobs (e.g. Annual Filing > AOC-4 Filing > its stages), but never itself.
-    if (await workFlow.isAncestor(conn, child.task_id, parent.task_id)) { const e = new Error('Ye link ghoom ke wapas aa jayega (loop)'); e.statusCode = 400; throw e; }
+    if (await workFlow.isAncestor(conn, child.task_id, parent.task_id)) { const e = new Error('This link would create a loop'); e.statusCode = 400; throw e; }
     const current = await workFlow.parentOf(conn, child.task_id);
-    if (current && current.parent_task_id === parent.task_id) { const e = new Error('Ye task pehle se isi job ka stage hai'); e.statusCode = 409; throw e; }
-    if (current && !req.body.move) { const e = new Error(`Ye task pehle se job ${current.parent_task_id} ka stage hai (move:true se yahan laao)`); e.statusCode = 409; throw e; }
+    if (current && current.parent_task_id === parent.task_id) { const e = new Error('This task is already a stage of this job'); e.statusCode = 409; throw e; }
+    if (current && !req.body.move) { const e = new Error(`This task is already a stage of job ${current.parent_task_id} (use move:true to move it here)`); e.statusCode = 409; throw e; }
     if (current) await conn.query(`DELETE FROM task_stage_links WHERE child_task_id=$1`, [child.task_id]);
     const max = await conn.query(`SELECT COALESCE(MAX(seq),0)::int AS m FROM task_stage_links WHERE parent_task_id=$1`, [parent.task_id]);
     const seq = Number(req.body.seq) || max.rows[0].m + 1;
@@ -624,7 +624,7 @@ router.post('/:id/link-stage', authMiddleware, async (req, res) => {
       [req.user.organization_id, parent.task_id, child.task_id, seq, stageName || child.work_name || 'Stage', !req.body.seq, req.user.formal_name || req.user.name]
     );
     await conn.query('COMMIT');
-    res.json({ success: true, message: current ? `Stage ${current.parent_task_id} se yahan aa gaya` : 'Stage jud gaya' });
+    res.json({ success: true, message: current ? `Stage moved here from ${current.parent_task_id}` : 'Stage linked' });
   } catch (err) {
     try { await conn.query('ROLLBACK'); } catch {}
     if (!err.statusCode) console.error('[work flow] link:', err);
@@ -746,11 +746,11 @@ router.post('/', authMiddleware, async (req, res) => {
       await createNotif(
         toId, 'task_assigned',
         '📋 Naya Task Assign Hua',
-        `"${work_name}" aapko assign kiya gaya hai by ${formal_name || name}${due_date ? '. Due: ' + new Date(due_date).toLocaleDateString('en-IN', {day:'2-digit',month:'short',year:'numeric'}) : ''}`,
+        `"${work_name}" has been assigned to you by ${formal_name || name}${due_date ? '. Due: ' + new Date(due_date).toLocaleDateString('en-IN', {day:'2-digit',month:'short',year:'numeric'}) : ''}`,
         taskId
       );
     }
-    res.json({ success: true, message: (moduleLinkResult ? 'Task created and linked!' : 'Task created!') + (stagesCreated.length ? ` ${stagesCreated.length} stages bane.` : ''), task_id: taskId, module_link: moduleLinkResult || null, stages: stagesCreated });
+    res.json({ success: true, message: (moduleLinkResult ? 'Task created and linked!' : 'Task created!') + (stagesCreated.length ? ` ${stagesCreated.length} stages created.` : ''), task_id: taskId, module_link: moduleLinkResult || null, stages: stagesCreated });
   } catch (err) {
     try { await conn.query('ROLLBACK'); } catch {}
     console.error(err);
@@ -832,7 +832,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
         const oldDue = new Date(old.due_date).toISOString().slice(0, 10);
         const newDue = String(due_date).slice(0, 10);
         if (newDue > oldDue && !String(internal_remark || client_pending_remark || '').trim()) {
-          const err = new Error('Due date badhane ka reason likho (remark mein)');
+          const err = new Error('Please give a reason (in the remark) for extending the due date');
           err.statusCode = 400;
           throw err;
         }
@@ -848,7 +848,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
           [taskId]
         );
         if (openStages.rows.length) {
-          const err = new Error(`Pehle saare stages complete karo: ${openStages.rows.length} baaki (${openStages.rows.slice(0, 3).map(x => x.stage_name).join(', ')}${openStages.rows.length > 3 ? ', ...' : ''})`);
+          const err = new Error(`Please complete all stages first: ${openStages.rows.length} remaining (${openStages.rows.slice(0, 3).map(x => x.stage_name).join(', ')}${openStages.rows.length > 3 ? ', ...' : ''})`);
           err.statusCode = 400;
           throw err;
         }
@@ -973,7 +973,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
       await createNotif(
         assigned_to_id, 'task_reassigned',
         '🔄 Task Aapko Reassign Hua',
-        `${taskLabel} ab aapko assign kiya gaya hai by ${byName}${due_date ? '. Due: ' + new Date(due_date||old.due_date).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}) : ''}`,
+        `${taskLabel} has been assigned to you by ${byName}${due_date ? '. Due: ' + new Date(due_date||old.due_date).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}) : ''}`,
         taskId
       );
       // Notify old assignee
@@ -981,7 +981,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
         await createNotif(
           old.assigned_to_id, 'task_reassigned',
           '🔄 Task Reassign Hua',
-          `${taskLabel} ab ${newAssigneeName} ko assign kiya gaya hai by ${byName}`,
+          `${taskLabel} has been reassigned to ${newAssigneeName} by ${byName}`,
           taskId
         );
       }
@@ -993,7 +993,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
       await createNotif(
         old.created_by_id, 'task_status',
         `${statusLabels[status] || '📝 Status Update'}: ${taskLabel}`,
-        `${taskLabel} ka status "${status}" ho gaya by ${byName}`,
+        `${taskLabel} status changed to "${status}" by ${byName}`,
         taskId
       );
     }
@@ -1011,7 +1011,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
             await createNotif(
               next.assigned_to_id, 'task_status',
               `▶ Aapki baari: ${next.stage_name}`,
-              `"${job.work_name}" (${job.legal_name || job.business_name || job.parent_task_id}) ka "${job.stage_name}" ${byName} ne complete kar diya. Ab "${next.stage_name}" aapke paas hai.`,
+              `"${job.work_name}" (${job.legal_name || job.business_name || job.parent_task_id}): stage "${job.stage_name}" was completed by ${byName}. "${next.stage_name}" is now assigned to you.`,
               next.task_id
             );
           }
@@ -1021,7 +1021,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
           await createNotif(
             job.assigned_to_id, 'task_status',
             `✅ Stage complete: ${job.stage_name}`,
-            `"${job.work_name}" (${job.legal_name || job.business_name || job.parent_task_id}) ka stage "${job.stage_name}" ${byName} ne complete kiya. ${left ? left + ' stage baaki.' : 'Saare stages ho gaye, ab job complete kar sakte hain.'}`,
+            `"${job.work_name}" (${job.legal_name || job.business_name || job.parent_task_id}) : stage "${job.stage_name}" was completed by ${byName}. ${left ? left + ' stage(s) remaining.' : 'All stages are done; the job can now be completed.'}`,
             job.parent_task_id
           );
         }
@@ -1029,7 +1029,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     }
 
     const nextText = nextStage ? ` Agla stage: ${nextStage.stage_name}${nextStage.assigned_to_name ? ' (' + nextStage.assigned_to_name + ')' : ''}.` : '';
-    res.json({ success: true, message: (autoClosed.length ? `Task updated! Saare stages ho gaye, job ${autoClosed.join(', ')} bhi complete.` : 'Task updated!') + nextText, auto_completed: autoClosed, next_stage: nextStage });
+    res.json({ success: true, message: (autoClosed.length ? `Task updated. All stages are done, so job ${autoClosed.join(', ')} is also complete.` : 'Task updated!') + nextText, auto_completed: autoClosed, next_stage: nextStage });
   } catch (err) {
     console.error(err);
     res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });

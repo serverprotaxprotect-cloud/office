@@ -171,7 +171,7 @@
     const tbody = qs('pfesicFilingsTable');
     if (!tbody) return;
     if (!data.success || !data.filings?.length) {
-      tbody.innerHTML = `<tr><td colspan="10" class="empty-msg">${esc(data.message || 'No monthly records found. Generate Monthly Tasks use karein.')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="10" class="empty-msg">${esc(data.message || 'No monthly records found. Use Generate Monthly Tasks.')}</td></tr>`;
       qs('pfesicTrackerSummary').innerHTML = '';
       return;
     }
@@ -230,8 +230,8 @@
     const data = await api(apiPath(`/clients/${id}/autofill-token`), { method: 'POST', body: JSON.stringify({ portal_type: portalType, origin: location.origin }), cache: false });
     if (!data.success) return showToast(data.message || `${portalType} autofill token failed`, 'error');
     const opened = window.open(data.extension_url_hint, '_blank', 'noopener');
-    if (!opened) return showToast('Popup blocked. Browser popup allow karke dobara Login click karein.', 'error');
-    showToast(`${portalType} login page open ho gaya. Extension installed hoga to ID/password auto-fill honge.`, 'success');
+    if (!opened) return showToast('Popup blocked. Please allow popups in your browser and click Login again.', 'error');
+    showToast(`${portalType} login page opened. If the extension is installed, the ID/password will be auto-filled.`, 'success');
   }
 
   function openPFESICClientModal(id) {

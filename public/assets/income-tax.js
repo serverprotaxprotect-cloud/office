@@ -136,7 +136,7 @@
       populateITRControls();
       return true;
     } catch (err) {
-      showToast('Income Tax assignee list load nahi ho paya', 'error');
+      showToast('Could not load the Income Tax assignee list', 'error');
       return false;
     }
   }
@@ -370,8 +370,8 @@ function clientRows(rows, targetId, inactiveMode = false, unassignedMode = false
     });
     if (!data.success) return showToast(data.message || 'Income Tax autofill token failed', 'error');
     const opened = window.open(data.extension_url_hint || data.login_url, '_blank', 'noopener');
-    if (!opened) return showToast('Popup blocked. Browser popup allow karke dobara Login click karein.', 'error');
-    showToast('Income Tax portal open ho gaya. Extension installed hoga to login steps auto-fill/click honge.', 'success');
+    if (!opened) return showToast('Popup blocked. Please allow popups in your browser and click Login again.', 'error');
+    showToast('Income Tax portal opened. If the extension is installed, login steps will be auto-filled.', 'success');
   }
 
   async function loadITRInactive() {
@@ -493,7 +493,7 @@ function clientRows(rows, targetId, inactiveMode = false, unassignedMode = false
     openModal('itrClientModal');
     if (!ITR_READY) {
       const ok = await loadITRMeta();
-      if (!ok) setModalError('Assignee list load nahi hua. Page hard refresh karke dobara try karein.');
+      if (!ok) setModalError('Could not load the assignee list. Please hard-refresh the page and try again.');
       else if (client) setAssigneeInput('default', client.default_assignee_id || '');
     }
   }
