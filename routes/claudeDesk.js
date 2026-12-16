@@ -5,6 +5,7 @@ const express = require('express');
 const db = require('../db');
 const authMiddleware = require('../middleware/auth');
 const desk = require('../services/claudeDeskService');
+const workPoints = require('../utils/workPoints');
 
 const router = express.Router();
 
@@ -65,7 +66,7 @@ router.post('/my/:id/reason', authMiddleware, ready, async (req, res) => {
 });
 
 // ── Fun side: streaks, badges and the weekly leaderboard ──────
-// Points this week (Mon-Sat, IST): 1 per task update, 3 per task completed, 2 per on-time day (in by 10:20).
+// Points (Mon-Sat, IST): see pointsBetween and utils/workPoints.js.
 const ONTIME = '10:20:59';
 // The contest started in the week of Monday 14 Dec 2026: no "last week's star" from before that.
 const CONTEST_START = '2026-12-14';
@@ -85,30 +86,53 @@ function monthStart(d, monthsAgo = 0) { const x = new Date(d + 'T00:00:00Z'); re
 
 // Points of every active employee between d0 (incl.) and d1 (excl.), IST dates.
 async function pointsBetween(org, d0, d1) {
-  const r = await db.query(
-    `WITH wk AS (SELECT $2::date AS d0, $3::date AS d1),
-     emp AS (SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist
-               WHERE status='Active' AND emp_id NOT IN ('PTP-0001','PTP-0002') AND emp_id NOT ILIKE 'ZZ%'),
-     upd AS (SELECT h.updated_by_id AS emp_id, COUNT(*)::int AS n
-               FROM task_history h, wk WHERE (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
-                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1 GROUP BY 1),
-     -- only tasks the assignee completed themselves (bulk completions by admin/Claude don't count)
-     done AS (SELECT t.assigned_to_id AS emp_id, COUNT(DISTINCT t.task_id)::int AS n,
-                     COUNT(DISTINCT t.task_id) FILTER (WHERE t.due_date IS NULL OR t.completion_date <= t.due_date)::int AS on_time
-               FROM tasks t JOIN task_history h ON h.task_id = t.task_id AND h.new_status = 'Completed'
-                    AND h.updated_by_id = t.assigned_to_id, wk
-              WHERE t.status='Completed' AND t.active_flag=true
-                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
-                AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1 GROUP BY 1),
-     att AS (SELECT a.emp_id, COUNT(*) FILTER (WHERE a.first_in IS NOT NULL AND a.first_in::time <= $1::time)::int AS on_time_days,
-                    COUNT(*)::int AS days
-               FROM daily_attendance a, wk WHERE a.date::date >= wk.d0 AND a.date::date < wk.d1 GROUP BY 1)
-     SELECT emp.emp_id, emp.name, COALESCE(upd.n,0) AS updates, COALESCE(done.n,0) AS completed,
-            COALESCE(done.on_time,0) AS completed_on_time, COALESCE(att.on_time_days,0) AS on_time_days, COALESCE(att.days,0) AS days,
-            COALESCE(upd.n,0) + 3*COALESCE(done.n,0) + 2*COALESCE(att.on_time_days,0) AS points
-       FROM emp LEFT JOIN upd USING (emp_id) LEFT JOIN done USING (emp_id) LEFT JOIN att USING (emp_id)
-      ORDER BY points DESC, name`, [ONTIME, d0, d1]);
-  return r.rows;
+  // Effort-based (Gupta, 16 Dec): each completed task earns 1-10 points by the kind of work
+  // (utils/workPoints.js), +1 if done by its due date; updates: 1 per task per day (creating
+  // a task is not an update); +2 per day in by 10:20.
+  const [base, done] = await Promise.all([
+    db.query(
+      `WITH wk AS (SELECT $2::date AS d0, $3::date AS d1),
+       emp AS (SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist
+                 WHERE status='Active' AND emp_id NOT IN ('PTP-0001','PTP-0002') AND emp_id NOT ILIKE 'ZZ%'),
+       upd AS (SELECT x.emp_id, COUNT(*)::int AS n FROM (
+                 SELECT DISTINCT h.updated_by_id AS emp_id, h.task_id, (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date AS d
+                   FROM task_history h, wk
+                  WHERE COALESCE(h.action,'') <> 'Created'
+                    AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
+                    AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1) x GROUP BY 1),
+       att AS (SELECT a.emp_id, COUNT(*) FILTER (WHERE a.first_in IS NOT NULL AND a.first_in::time <= $1::time)::int AS on_time_days,
+                      COUNT(*)::int AS days
+                 FROM daily_attendance a, wk WHERE a.date::date >= wk.d0 AND a.date::date < wk.d1 GROUP BY 1)
+       SELECT emp.emp_id, emp.name, COALESCE(upd.n,0) AS updates,
+              COALESCE(att.on_time_days,0) AS on_time_days, COALESCE(att.days,0) AS days
+         FROM emp LEFT JOIN upd USING (emp_id) LEFT JOIN att USING (emp_id)`, [ONTIME, d0, d1]),
+    // only tasks the assignee completed themselves (bulk completions by admin/Claude don't count)
+    db.query(
+      `WITH wk AS (SELECT $1::date AS d0, $2::date AS d1)
+       SELECT DISTINCT ON (t.task_id) t.assigned_to_id AS emp_id, t.task_id, t.work_name, t.completion_remark,
+              (t.due_date IS NULL OR t.completion_date <= t.due_date) AS on_time,
+              (t.due_date IS NOT NULL AND t.completion_date <= t.due_date) AS on_time_bonus,
+              EXISTS (SELECT 1 FROM task_stage_links l WHERE l.parent_task_id = t.task_id) AS is_job,
+              p.points AS override
+         FROM tasks t
+         JOIN task_history h ON h.task_id = t.task_id AND h.new_status = 'Completed' AND h.updated_by_id = t.assigned_to_id
+         LEFT JOIN claude_task_points p ON p.task_id = t.task_id, wk
+        WHERE t.status='Completed' AND t.active_flag=true
+          AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
+          AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1`, [d0, d1]),
+  ]);
+  const per = new Map();
+  for (const t of done.rows) {
+    const e = per.get(t.emp_id) || { completed: 0, completed_on_time: 0, work_points: 0 };
+    e.completed++;
+    if (t.on_time) e.completed_on_time++;
+    e.work_points += workPoints.taskPoints(t).points;
+    per.set(t.emp_id, e);
+  }
+  return base.rows.map((r) => {
+    const e = per.get(r.emp_id) || { completed: 0, completed_on_time: 0, work_points: 0 };
+    return { ...r, ...e, points: r.updates + e.work_points + 2 * r.on_time_days };
+  }).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
 }
 
 // weeksAgo 0 = this week, 1 = last week.
@@ -212,6 +236,51 @@ router.get('/leaderboard', authMiddleware, ready, viewerOnly, async (req, res) =
     res.json({ success: true, period: pick[period] ? period : 'week', board: board.map((r) => ({ ...r, level: levelFor(tot.get(r.emp_id) || 0) })) });
   } catch (err) {
     console.error('claude desk leaderboard:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ── GET /api/claude-desk/task-points/:taskId ── how many points a task is worth (any logged-in user)
+router.get('/task-points/:taskId', authMiddleware, ready, async (req, res) => {
+  try {
+    const r = await db.query(
+      `SELECT t.task_id, t.work_name, t.completion_remark, t.status,
+              EXISTS (SELECT 1 FROM task_stage_links l WHERE l.parent_task_id = t.task_id) AS is_job,
+              p.points AS override, p.set_by_name
+         FROM tasks t LEFT JOIN claude_task_points p ON p.task_id = t.task_id
+        WHERE t.task_id = $1`, [req.params.taskId]);
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Task not found' });
+    const t = r.rows[0];
+    const v = workPoints.taskPoints({ ...t, on_time_bonus: false });
+    res.json({ success: true, task_id: t.task_id, points: v.base, is_job: t.is_job, override: t.override, set_by: t.set_by_name || null,
+      can_edit: await desk.canViewReport(req.user) });
+  } catch (err) {
+    console.error('claude desk task points:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ── PUT /api/claude-desk/task-points/:taskId {points|null} ── owner / manager set a task's points by hand
+router.put('/task-points/:taskId', authMiddleware, ready, viewerOnly, async (req, res) => {
+  try {
+    const raw = req.body ? req.body.points : null;
+    if (raw === null || raw === '' || raw === undefined) {
+      await db.query(`DELETE FROM claude_task_points WHERE task_id=$1`, [req.params.taskId]);
+      return res.json({ success: true, override: null });
+    }
+    const pts = Number(raw);
+    if (!Number.isInteger(pts) || pts < 0 || pts > 30) return res.status(400).json({ success: false, message: 'Points must be a whole number from 0 to 30' });
+    const t = await db.query(`SELECT 1 FROM tasks WHERE task_id=$1`, [req.params.taskId]);
+    if (!t.rows.length) return res.status(404).json({ success: false, message: 'Task not found' });
+    await db.query(
+      `INSERT INTO claude_task_points (organization_id, task_id, points, set_by_id, set_by_name)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (organization_id, task_id) DO UPDATE SET points=EXCLUDED.points, set_by_id=EXCLUDED.set_by_id,
+         set_by_name=EXCLUDED.set_by_name, updated_at=NOW()`,
+      [req.user.organization_id, req.params.taskId, pts, req.user.emp_id || req.user.username || null, req.user.formal_name || req.user.name || null]);
+    res.json({ success: true, override: pts });
+  } catch (err) {
+    console.error('claude desk set task points:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
