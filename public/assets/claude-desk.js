@@ -240,7 +240,7 @@
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }, sc);
     const d = await res.json().catch(() => ({}));
-    if (!res.ok || !d.success) throw new Error(d.message || 'Update nahi hua');
+    if (!res.ok || !d.success) throw new Error(d.message || 'Update failed');
     return d;
   }
 
@@ -253,9 +253,9 @@
       if (!on && !rm) continue;
       const id = row.dataset.task;
       const k = on ? on.dataset.wrap : 'mid';
-      const body = k === 'done' ? { status: 'Completed', completion_remark: rm || 'Kaam complete (Daily Wrap)' }
-        : k === 'wait' ? { status: 'Pending by Client', client_pending_remark: rm || 'Client ka wait', internal_remark: rm || 'Client ka wait' }
-        : { internal_remark: rm || 'Kaam chal raha hai' };
+      const body = k === 'done' ? { status: 'Completed', completion_remark: rm || 'Work completed (Daily Wrap)' }
+        : k === 'wait' ? { status: 'Pending by Client', client_pending_remark: rm || 'Awaiting client', internal_remark: rm || 'Awaiting client' }
+        : { internal_remark: rm || 'Work in progress' };
       try {
         await taskPut(id, body);
         lines.push(`${id}: ${k === 'done' ? 'Ho gaya' : k === 'wait' ? 'Client wait' : 'Chal raha'}${rm ? ' - ' + rm : ''}`);
@@ -470,17 +470,17 @@
     panel.className = 'panel';
     panel.id = 'panel-claudereport';
     panel.innerHTML = `<div class="page-title"><span>Claude Report <small>Attendance, tasks and employees' reasons, as seen by Claude</small></span>
-      <span><select id="cdrDays" style="margin-right:8px"><option value="1">Aaj</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select>
+      <span><select id="cdrDays" style="margin-right:8px"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select>
       <button class="btn-sm btn-view" id="cdrRefresh">Refresh</button></span></div>
       <div class="cdr-grid">
-        <div class="cdr-card cdr-ins"><h3>Claude ko instruction</h3>
-          <textarea id="cdrInsText" maxlength="4000" placeholder="Jaise: Harshit ka reason theek hai, unhe 2 din chhoot do. Ya: Saturday ko late check mat karna."></textarea>
-          <button class="cd-btn" id="cdrInsSend" type="button">Bhejo</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
+        <div class="cdr-card cdr-ins"><h3>Instructions to Claude</h3>
+          <textarea id="cdrInsText" maxlength="4000" placeholder="e.g. Accept this employee's reason and allow 2 days' relaxation. Or: Do not check late arrivals on Saturdays."></textarea>
+          <button class="cd-btn" id="cdrInsSend" type="button">Send</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
         <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: +1 per task update, +3 per task completed by the employee, +2 per day in by 10:20 AM. Weekly points reset every Monday; the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="7">Loading...</td></tr></tbody></table></div></div>
-        <div class="cdr-card"><h3>Claude ki reports</h3><div id="cdrReports">Loading...</div></div>
-        <div class="cdr-card"><h3>Employees se baat (check-ins)</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
-          <thead><tr><th>Date</th><th>Employee</th><th>Baat</th><th>Employee ka reason</th><th>Claude ki raay</th></tr></thead>
+        <div class="cdr-card"><h3>Claude's reports</h3><div id="cdrReports">Loading...</div></div>
+        <div class="cdr-card"><h3>Employee check-ins</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
+          <thead><tr><th>Date</th><th>Employee</th><th>Message</th><th>Employee's reply</th><th>Claude's verdict</th></tr></thead>
           <tbody id="cdrCheckins"><tr><td colspan="5">Loading...</td></tr></tbody></table></div></div>
       </div>`;
     dash.parentElement.appendChild(panel);
@@ -497,7 +497,7 @@
     }
   }
 
-  const VERDICT = { genuine: 'Genuine', not_genuine: 'Genuine nahi', follow_up: 'Follow-up', pending: 'Review baaki' };
+  const VERDICT = { genuine: 'Genuine', not_genuine: 'Not genuine', follow_up: 'Follow-up', pending: 'Pending review' };
 
   async function loadReport() {
     const repEl = document.getElementById('cdrReports');
@@ -507,18 +507,18 @@
       const d = await call(`/report?days=${reportState.days}`);
       repEl.innerHTML = d.reports.length ? d.reports.map((r, i) => `<details class="cdr-report"${i === 0 ? ' open' : ''}>
           <summary>${fmtDate(r.report_date)}: ${esc(r.title)}</summary><pre>${esc(r.body)}</pre></details>`).join('')
-        : '<div style="font-size:13px;color:#64748b">Abhi koi report nahi.</div>';
+        : '<div style="font-size:13px;color:#64748b">No reports yet.</div>';
       chkEl.innerHTML = d.checkins.length ? d.checkins.map((c) => `<tr>
           <td>${fmtDate(c.checkin_date)}</td>
           <td><b>${esc(c.employee_name || c.emp_id)}</b><br><span style="color:#94a3b8">${esc(c.emp_id)}</span></td>
           <td><b>${esc(c.title)}</b><div style="white-space:pre-wrap;color:#475569">${esc(c.message)}</div></td>
-          <td>${c.reason ? `<div style="white-space:pre-wrap">${esc(c.reason)}</div><span style="color:#94a3b8">${fmtTime(c.reason_at)}</span>` : '<span style="color:#dc2626">Abhi jawab nahi diya</span>'}</td>
+          <td>${c.reason ? `<div style="white-space:pre-wrap">${esc(c.reason)}</div><span style="color:#94a3b8">${fmtTime(c.reason_at)}</span>` : '<span style="color:#dc2626">No reply yet</span>'}</td>
           <td><span class="cdr-badge cdr-${esc(c.verdict)}">${esc(VERDICT[c.verdict] || c.verdict)}</span>${c.claude_note ? `<div style="white-space:pre-wrap;margin-top:4px">${esc(c.claude_note)}</div>` : ''}</td>
-        </tr>`).join('') : '<tr><td colspan="5">Is samay mein koi check-in nahi.</td></tr>';
+        </tr>`).join('') : '<tr><td colspan="5">No check-ins in this period.</td></tr>';
       insEl.innerHTML = d.instructions.map((x) => `<div class="cdr-insitem">
           <div class="who">${esc(x.author_name || '')}, ${fmtTime(x.created_at)}</div>
           <div style="white-space:pre-wrap">${esc(x.message)}</div>
-          ${x.claude_reply ? `<div class="reply"><b>Claude:</b> ${esc(x.claude_reply)}</div>` : '<div class="who">Claude agli baar padhega.</div>'}
+          ${x.claude_reply ? `<div class="reply"><b>Claude:</b> ${esc(x.claude_reply)}</div>` : '<div class="who">Claude will review this in the next run.</div>'}
         </div>`).join('');
     } catch (e) {
       repEl.textContent = e.message;
@@ -540,7 +540,7 @@
     try {
       await call('/instructions', { method: 'POST', body: JSON.stringify({ message: text }) });
       box.value = '';
-      msg.textContent = 'Bhej diya. Claude agli baar padhega.';
+      msg.textContent = 'Sent. Claude will review this in the next run.';
       loadReport();
     } catch (e) {
       msg.textContent = e.message;

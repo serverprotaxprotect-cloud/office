@@ -208,7 +208,7 @@ async function createStageTask(conn, user, parent, stage, opts) {
   const toName = opts.assigned_to_name || parent.assigned_to_name;
   const byName = user.formal_name || user.name;
   const desc = clean(opts.work_description) ||
-    `${stage.label} for "${parent.work_name}" (job ${parent.task_id}).\nYe kaam poora hote hi task Completed karo aur remark mein kya kiya likho; job card par apne aap tick lag jayega.`;
+    `${stage.label} for "${parent.work_name}" (job ${parent.task_id}).\nWhen this work is done, mark the task Completed with a remark on what was done; the job card updates automatically.`;
   await conn.query(
     `INSERT INTO tasks (task_id,created_at,created_by_id,created_by_name,assigned_to_id,assigned_to_name,client_id,agent_id,agent_name,legal_name,business_name,mobile_number,email_id,drive_link,work_name,work_description,priority,status,due_date,internal_remark,self_assigned,billing_status,active_flag,work_name_id,work_category,grouping_name,department,is_custom_work)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'Pending',$18,$19,$20,'Not Applicable',true,NULL,$21,$22,$23,false)`,
@@ -237,7 +237,7 @@ async function createStageTask(conn, user, parent, stage, opts) {
 async function applyFlow(conn, user, parent, flow, link, opts = {}) {
   const existing = await conn.query(`SELECT COUNT(*)::int AS n FROM task_stage_links WHERE parent_task_id=$1 AND is_extra=false`, [parent.task_id]);
   if (existing.rows[0].n > 0) {
-    const err = new Error('Is task par stages pehle se lage hain.');
+    const err = new Error('Stages are already added to this task.');
     err.statusCode = 409;
     throw err;
   }
@@ -248,11 +248,11 @@ async function applyFlow(conn, user, parent, flow, link, opts = {}) {
     if (existingId) {
       const t = await conn.query(`SELECT task_id, assigned_to_id, assigned_to_name FROM tasks WHERE task_id=$1 AND active_flag=true`, [existingId]);
       if (!t.rows.length || existingId === parent.task_id) {
-        const err = new Error(`Stage ${s.seq}: task ${existingId} nahi mila`); err.statusCode = 400; throw err;
+        const err = new Error(`Stage ${s.seq}: task ${existingId} not found`); err.statusCode = 400; throw err;
       }
       const used = await conn.query(`SELECT 1 FROM task_stage_links WHERE child_task_id=$1 LIMIT 1`, [existingId]);
       if (!used.rows.length && await isAncestor(conn, existingId, parent.task_id)) { const err = new Error(`Task ${existingId}: loop`); err.statusCode = 400; throw err; }
-      if (used.rows.length) { const err = new Error(`Task ${existingId} pehle se kisi job se juda hai`); err.statusCode = 409; throw err; }
+      if (used.rows.length) { const err = new Error(`Task ${existingId} is already linked to another job`); err.statusCode = 409; throw err; }
       await conn.query(
         `INSERT INTO task_stage_links (organization_id, parent_task_id, child_task_id, seq, stage_name, flow_id, is_extra, created_by_name)
          VALUES ($1,$2,$3,$4,$5,$6,false,$7)`,

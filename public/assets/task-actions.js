@@ -1,5 +1,5 @@
 // Smart task actions on the task lists (office.html loadTasks):
-// 1. One main button per row that fits the task (Done / Stages d/t / Aaj ka update), the rest in a "⋯" menu,
+// 1. One main button per row that fits the task (Done / Stages d/t / Today's update), the rest in a "⋯" menu,
 //    and a click anywhere on the row opens the task.
 // 2. Quick update: status + remark with ready remarks, optional due date (moving it later needs a reason).
 // 3. Smart complete: ready completion remarks; the toast names the next stage and who has it.
@@ -8,14 +8,14 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const jsq = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const toast = (m, t) => (typeof window.showToast === 'function' ? window.showToast(m, t) : console.log(m));
-  const callApi = (path, opts) => (typeof api === 'function' ? api(path, opts) : Promise.resolve({ success: false, message: 'Page reload karo' }));
+  const callApi = (path, opts) => (typeof api === 'function' ? api(path, opts) : Promise.resolve({ success: false, message: 'Please reload the page' }));
   const refresh = () => { try { window.refreshTaskPanels(); } catch (e) { /* ignore */ } };
   const meta = () => (typeof META !== 'undefined' ? META : { statuses: [], employees: [] });
   const me = () => (typeof user !== 'undefined' ? user : {});
   const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 
-  const UPDATE_REMARKS = ['Kaam chalu hai', 'Client se documents ka wait', 'Client ko call kiya, reply ka wait', 'Review mein hai', 'Payment / challan pending', 'Portal issue, kal try karenge', 'DSC ka wait'];
-  const DONE_REMARKS = ['Kaam complete, file update kar di', 'Filed, acknowledgement save kar diya', 'Client ko bhej diya', 'Review ho gaya, sab sahi'];
+  const UPDATE_REMARKS = ['Work in progress', 'Awaiting documents from client', 'Called client, awaiting reply', 'Under review', 'Payment / challan pending', 'Portal issue, will retry tomorrow', 'Awaiting DSC'];
+  const DONE_REMARKS = ['Work completed, file updated', 'Filed, acknowledgement saved', 'Sent to client', 'Reviewed, all correct'];
 
   const style = document.createElement('style');
   style.textContent = `
@@ -31,6 +31,16 @@
     .ta-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:6px;font-size:13px;cursor:pointer}
     .ta-menu button:hover{background:#f1f5f9}
     .ta-chk{margin-right:6px;vertical-align:middle;cursor:pointer}
+    .ta-qa{border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:6px;padding:1px 6px;font-size:12px;line-height:18px;cursor:pointer;margin-left:4px;vertical-align:middle}
+    .ta-qa:hover{background:#3730a3;color:#fff;border-color:#3730a3}
+    .ta-pick{position:fixed;z-index:10000;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.18);width:250px;padding:8px;font-size:13px}
+    .ta-pick .hd{font-size:11px;font-weight:700;color:#64748b;margin:0 2px 6px}
+    .ta-pick input{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:6px;padding:6px 8px;font:inherit;font-size:12.5px;margin-bottom:6px}
+    .ta-pick .ls{max-height:260px;overflow:auto}
+    .ta-pick .it{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 8px;border-radius:6px;cursor:pointer;font:inherit;font-size:13px;color:#0f172a}
+    .ta-pick .it:hover,.ta-pick .it.kb{background:#eef2ff}
+    .ta-pick .it.cur{color:#94a3b8;cursor:default}.ta-pick .it.cur::after{content:' (current)';font-size:11px}
+    .ta-pick .it small{color:#94a3b8;margin-left:4px}
     .ta-chips{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}
     .ta-chips span{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}
     .ta-chips span:hover{background:#e0f2fe;border-color:#bae6fd}
@@ -54,10 +64,10 @@
     const id = jsq(t.task_id);
     let main;
     if (closed(t)) main = `<button class="ta-main ta-view" onclick="event.stopPropagation();viewTask('${id}')">View</button>`;
-    else if (openStages(t)) main = `<button class="ta-main ta-stage" title="Job tab complete hoga jab saare stages ho jayenge" onclick="event.stopPropagation();viewTask('${id}')">&#129513; Stages ${t.job_done || 0}/${t.job_total}</button>`;
-    else if (t.is_overdue) main = `<button class="ta-main ta-late" onclick="event.stopPropagation();TA.quick('${id}')">&#9888; Aaj ka update</button>`;
+    else if (openStages(t)) main = `<button class="ta-main ta-stage" title="The job completes when all stages are done" onclick="event.stopPropagation();viewTask('${id}')">&#129513; Stages ${t.job_done || 0}/${t.job_total}</button>`;
+    else if (t.is_overdue) main = `<button class="ta-main ta-late" onclick="event.stopPropagation();TA.quick('${id}')">&#9888; Today's update</button>`;
     else main = `<button class="ta-main ta-done" onclick="event.stopPropagation();markTaskComplete('${id}', this)">&#10003; Done</button>`;
-    return `<div style="display:flex;align-items:center;white-space:nowrap">${main}<button class="ta-more" title="Aur options" onclick="event.stopPropagation();TA.menu(this,'${id}')">&#8943;</button></div>`;
+    return `<div style="display:flex;align-items:center;white-space:nowrap">${main}<button class="ta-more" title="More options" onclick="event.stopPropagation();TA.menu(this,'${id}')">&#8943;</button></div>`;
   }
 
   function rowAttrs(t) {
@@ -86,7 +96,8 @@
       ['&#9998; Quick update (remark / status)', () => quick(id)],
     ];
     if (!closed(t) && !openStages(t)) items.push(['&#10003; Mark as Complete', () => window.markTaskComplete(id)]);
-    items.push(['&#9881; Poora update (reassign, fees...)', () => window.quickUpdate(id, t.status, t.priority, t.due_date || '')]);
+    if (!closed(t)) items.push(['&#128100; Reassign with remark', () => reassignOne(id)]);
+    items.push(['&#9881; Full update (reassign, fees...)', () => window.quickUpdate(id, t.status, t.priority, t.due_date || '')]);
     items.push(['&#128172; Chat', () => window.openChatForTask(id, t.client_id || '', t.legal_name || t.business_name || '', t.work_name || 'Task')]);
     menuEl = document.createElement('div');
     menuEl.className = 'ta-menu';
@@ -153,16 +164,16 @@
     const t = findTask(id);
     const due = t.due_date ? String(t.due_date).slice(0, 10) : '';
     modal(`Quick update <small style="font-size:12px;color:#64748b">${esc(id)} &middot; ${esc(t.work_name || '')}</small>`, `
-      ${t.is_overdue ? '<div class="alert-info" style="margin-bottom:6px">Due date nikal chuki hai. Aaj kya hua, ye likho. Due date badhani ho to reason bhi likho.</div>' : ''}
-      <label>Aaj kya hua? (remark) *</label>
-      <textarea class="ta-remark" rows="3" placeholder="Jaise: Client se bank statement ka wait, kal tak aa jayega"></textarea>
+      ${t.is_overdue ? '<div class="alert-info" style="margin-bottom:6px">This task is past its due date. Please add today&#39;s progress. To extend the due date, a reason is required.</div>' : ''}
+      <label>Today's progress (remark) *</label>
+      <textarea class="ta-remark" rows="3" placeholder="e.g. Awaiting bank statement from client, expected tomorrow"></textarea>
       ${chips(UPDATE_REMARKS, '.ta-remark')}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div><label>Status</label><select class="ta-status">${statusOptions(t.status)}</select></div>
         <div><label>Due date ${due ? '' : '(optional)'}</label><input type="date" class="ta-due" value="${esc(due)}"></div>
       </div>`, 'Save update', async (w) => {
       const remark = w.querySelector('.ta-remark').value.trim();
-      if (!remark) throw new Error('Remark likho, kya hua aaj');
+      if (!remark) throw new Error('Please enter a remark');
       const st = w.querySelector('.ta-status').value;
       const nd = w.querySelector('.ta-due').value;
       const body = { internal_remark: remark };
@@ -170,8 +181,8 @@
       if (st === 'Pending by Client') body.client_pending_remark = remark;
       if (nd && nd !== due) body.due_date = nd;
       const d = await callApi(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
-      if (!d.success) throw new Error(d.message || 'Update nahi hua');
-      toast('Update save ho gaya', 'success');
+      if (!d.success) throw new Error(d.message || 'Update failed');
+      toast('Update saved', 'success');
       refresh();
     });
   }
@@ -200,7 +211,7 @@
         <button style="background:#38bdf8;color:#0f172a" onclick="TA.bulk('reassign')">&#128100; Reassign</button>
         <button style="background:#fbbf24;color:#1e293b" onclick="TA.bulk('due')">&#128197; Due date</button>
         <button style="background:#e2e8f0;color:#1e293b" onclick="TA.bulk('remark')">&#9998; Remark</button>
-        <button style="background:transparent;color:#cbd5e1;border:1px solid #475569" onclick="TA.clear()">Hatao</button>`;
+        <button style="background:transparent;color:#cbd5e1;border:1px solid #475569" onclick="TA.clear()">Clear</button>`;
       document.body.appendChild(el);
       el.style.position = 'fixed';
       el.style.left = '50%';
@@ -215,7 +226,7 @@
     const ids = pickedIds();
     const el = bar();
     el.style.display = ids.length ? 'flex' : 'none';
-    el.querySelector('.ta-n').textContent = `${ids.length} task chune`;
+    el.querySelector('.ta-n').textContent = `${ids.length} selected`;
   }
   function clear() {
     document.querySelectorAll('.ta-chk:checked').forEach((c) => { c.checked = false; });
@@ -229,12 +240,95 @@
       const d = await callApi(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(makeBody(id)) }).catch(() => ({ success: false, message: 'Network error' }));
       if (d.success) ok++; else fails.push(`${id}: ${d.message || 'error'}`);
     }
-    toast(`${label}: ${ok} ho gaye${fails.length ? `, ${fails.length} nahi hue` : ''}`, fails.length ? 'error' : 'success');
+    toast(`${label}: ${ok} done${fails.length ? `, ${fails.length} failed` : ''}`, fails.length ? 'error' : 'success');
     refresh();
     clear();
     if (fails.length) {
-      modal('Ye tasks nahi hue', `<div style="font-size:12.5px;max-height:300px;overflow:auto">${fails.map(esc).join('<br>')}</div>`, 'Theek hai', async () => {});
+      modal('These tasks could not be updated', `<div style="font-size:12.5px;max-height:300px;overflow:auto">${fails.map(esc).join('<br>')}</div>`, 'OK', async () => {});
     }
+  }
+
+  // ── Quick assign: icon next to the name, click opens the employee list ──
+  let pickEl = null;
+  function closePick() { if (pickEl) { pickEl.remove(); pickEl = null; } }
+  document.addEventListener('click', (e) => { if (pickEl && !pickEl.contains(e.target) && !e.target.closest('.ta-qa')) closePick(); });
+  window.addEventListener('scroll', (e) => { if (pickEl && !pickEl.contains(e.target)) closePick(); }, true);
+  function pick(btn, opts) {
+    closePick();
+    const list = meta().employees || [];
+    pickEl = document.createElement('div');
+    pickEl.className = 'ta-pick';
+    pickEl.innerHTML = `<div class="hd">${esc(opts.title || 'Reassign to')}</div><input type="text" placeholder="Search employee">
+      <div class="ls">${list.map((e) => `<button type="button" class="it${e.emp_id === opts.current ? ' cur' : ''}" data-id="${esc(e.emp_id)}" data-name="${esc(e.formal_name || e.name)}">${esc(e.formal_name || e.name)}<small>${esc(e.emp_id)}</small></button>`).join('') || '<div class="hd">No employees loaded</div>'}</div>`;
+    document.body.appendChild(pickEl);
+    const r = btn.getBoundingClientRect();
+    const h = pickEl.offsetHeight;
+    pickEl.style.top = (r.bottom + 4 + h > window.innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+    pickEl.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 260)) + 'px';
+    const inp = pickEl.querySelector('input');
+    inp.oninput = () => {
+      const v = inp.value.toLowerCase().trim();
+      pickEl.querySelectorAll('.it').forEach((b) => { b.style.display = !v || b.textContent.toLowerCase().includes(v) ? '' : 'none'; });
+    };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Escape') closePick();
+      if (e.key === 'Enter') { const b = [...pickEl.querySelectorAll('.it:not(.cur)')].find((x) => x.style.display !== 'none'); if (b) b.click(); }
+    };
+    pickEl.querySelectorAll('.it').forEach((b) => {
+      b.onclick = async (e) => {
+        e.stopPropagation();
+        if (b.classList.contains('cur')) return;
+        const emp = { id: b.dataset.id, name: b.dataset.name };
+        closePick();
+        btn.disabled = true;
+        try { await opts.onPick(emp); } catch (err) { toast(err.message || 'Reassign failed', 'error'); }
+        btn.disabled = false;
+      };
+    });
+    setTimeout(() => inp.focus(), 30);
+  }
+  const qaIcon = '&#128100;&#8644;';
+  // Task lists and task view: name + icon; pick a name and it is saved at once.
+  function qaButton(t) {
+    if (closed(t)) return '';
+    return `<button type="button" class="ta-qa" title="Quick reassign" onclick="event.stopPropagation();TA.quickAssign(this,'${jsq(t.task_id)}')">${qaIcon}</button>`;
+  }
+  function quickAssign(btn, id) {
+    const t = findTask(id);
+    pick(btn, {
+      current: t.assigned_to_id,
+      title: `Reassign ${id}`,
+      onPick: async (emp) => {
+        const b = { assigned_to_id: emp.id, assigned_to_name: emp.name };
+        if (!t.due_date) b.due_date = today();
+        const d = await callApi(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(b) });
+        if (!d.success) throw new Error(d.message || 'Reassign failed');
+        t.assigned_to_id = emp.id; t.assigned_to_name = emp.name;
+        toast(`${id} reassigned to ${emp.name}`, 'success');
+        refresh();
+      },
+    });
+  }
+
+  function reassignOne(id) {
+    const t = findTask(id);
+    modal(`Reassign <small style="font-size:12px;color:#64748b">${esc(id)} &middot; ${esc(t.work_name || '')}</small>`,
+      `<div style="font-size:12.5px;color:#475569;margin-bottom:6px">Currently with: <b>${esc(t.assigned_to_name || '--')}</b></div>
+      <label>Assign to *</label><select class="ta-e"><option value="">-- Select employee --</option>${employeeOptions()}</select>
+      <label>Remark (optional)</label><textarea class="ta-r" rows="2" placeholder="e.g. Assignee on leave"></textarea>`, 'Reassign', async (w) => {
+      const sel = w.querySelector('.ta-e');
+      if (!sel.value) throw new Error('Please select an employee');
+      if (sel.value === t.assigned_to_id) throw new Error('This task is already assigned to this employee');
+      const b = { assigned_to_id: sel.value, assigned_to_name: sel.options[sel.selectedIndex].dataset.name };
+      const r = w.querySelector('.ta-r').value.trim();
+      if (r) b.internal_remark = r;
+      if (!t.due_date) b.due_date = today();
+      const d = await callApi(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(b) });
+      if (!d.success) throw new Error(d.message || 'Reassign failed');
+      toast(`${id} reassigned to ${b.assigned_to_name}`, 'success');
+      refresh();
+    });
+    setTimeout(() => { const s = document.querySelector('.ta-box .ta-e'); if (s) s.focus(); }, 50);
   }
 
   function bulk(kind) {
@@ -242,18 +336,18 @@
     if (!ids.length) return;
     const n = ids.length;
     if (kind === 'complete') {
-      modal(`${n} tasks complete karo`, `
-        <div class="alert-info">Jo job stages wale hain ya SRN/UDIN maangte hain, wo yahan se nahi honge: unhe alag se complete karo.</div>
-        <label>Completion remark (sab par) *</label><textarea class="ta-r" rows="3"></textarea>${chips(DONE_REMARKS, '.ta-r')}`, 'Complete karo', async (w) => {
+      modal(`Complete ${n} tasks`, `
+        <div class="alert-info">Tasks with open job stages or that need an SRN/UDIN cannot be completed here. Please complete them individually.</div>
+        <label>Completion remark (applies to all) *</label><textarea class="ta-r" rows="3"></textarea>${chips(DONE_REMARKS, '.ta-r')}`, 'Complete', async (w) => {
         const r = w.querySelector('.ta-r').value.trim();
-        if (!r) throw new Error('Remark likho');
+        if (!r) throw new Error('Please enter a remark');
         await runAll(ids, () => ({ status: 'Completed', completion_remark: r }), 'Complete');
       });
     } else if (kind === 'reassign') {
-      modal(`${n} tasks reassign karo`, `<label>Kise dena hai *</label><select class="ta-e"><option value="">-- chuno --</option>${employeeOptions()}</select>
-        <label>Remark (optional)</label><textarea class="ta-r" rows="2"></textarea>`, 'Reassign karo', async (w) => {
+      modal(`Reassign ${n} tasks`, `<label>Assign to *</label><select class="ta-e"><option value="">-- Select employee --</option>${employeeOptions()}</select>
+        <label>Remark (optional)</label><textarea class="ta-r" rows="2"></textarea>`, 'Reassign', async (w) => {
         const sel = w.querySelector('.ta-e');
-        if (!sel.value) throw new Error('Employee chuno');
+        if (!sel.value) throw new Error('Please select an employee');
         const name = sel.options[sel.selectedIndex].dataset.name;
         const r = w.querySelector('.ta-r').value.trim();
         await runAll(ids, (id) => {
@@ -265,18 +359,18 @@
         }, 'Reassign');
       });
     } else if (kind === 'due') {
-      modal(`${n} tasks ki due date`, `<label>Nayi due date *</label><input type="date" class="ta-d">
-        <label>Reason * (due date badhane par zaroori)</label><textarea class="ta-r" rows="2"></textarea>${chips(['Client se documents nahi aaye', 'Portal issue', 'Kaam zyada hai, priority badli'], '.ta-r')}`, 'Save', async (w) => {
+      modal(`Due date for ${n} tasks`, `<label>New due date *</label><input type="date" class="ta-d">
+        <label>Reason * (required when extending the due date)</label><textarea class="ta-r" rows="2"></textarea>${chips(['Documents not received from client', 'Portal issue', 'Workload / priorities changed'], '.ta-r')}`, 'Save', async (w) => {
         const d = w.querySelector('.ta-d').value;
         const r = w.querySelector('.ta-r').value.trim();
-        if (!d) throw new Error('Date chuno');
-        if (!r) throw new Error('Reason likho');
+        if (!d) throw new Error('Please select a date');
+        if (!r) throw new Error('Please enter a reason');
         await runAll(ids, () => ({ due_date: d, internal_remark: r }), 'Due date');
       });
     } else if (kind === 'remark') {
-      modal(`${n} tasks par remark`, `<label>Remark *</label><textarea class="ta-r" rows="3"></textarea>${chips(UPDATE_REMARKS, '.ta-r')}`, 'Save', async (w) => {
+      modal(`Remark on ${n} tasks`, `<label>Remark *</label><textarea class="ta-r" rows="3"></textarea>${chips(UPDATE_REMARKS, '.ta-r')}`, 'Save', async (w) => {
         const r = w.querySelector('.ta-r').value.trim();
-        if (!r) throw new Error('Remark likho');
+        if (!r) throw new Error('Please enter a remark');
         await runAll(ids, () => ({ internal_remark: r }), 'Remark');
       });
     }
@@ -290,5 +384,5 @@
     enhanceCompleteModal();
   }
 
-  window.TA = { actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember };
+  window.TA = { pick, qaButton, quickAssign, reassignOne, actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember };
 })();

@@ -342,10 +342,10 @@
       <div class="card" style="margin-bottom:20px;border:2px dashed #c7d2fe;background:#f5f3ff;">
         <div class="card-title" style="color:#4f46e5;">&#128229; Import Attendance from Excel</div>
         <p style="font-size:13px;color:#64748b;margin-bottom:12px;">
-          <strong>Do formats supported hain:</strong><br>
-          1. <strong>Apna existing Excel</strong> (Login/Logout rows) — seedha upload karo, system auto-detect karega<br>
-          2. <strong>Template format</strong> — template download karo, fill karo, upload karo<br>
-          Existing records update ho jayenge, naye add honge.
+          <strong>Two formats are supported:</strong><br>
+          1. <strong>Apna existing Excel</strong> (Login/Logout rows) — upload directly; the system detects the format automatically<br>
+          2. <strong>Template format</strong> — download the template, fill it in and upload it<br>
+          Existing records will be updated and new ones added.
         </p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
           <button onclick="downloadTemplate()" style="padding:10px 18px;background:linear-gradient(135deg,#4f46e5,#6366f1);color:#fff;border-radius:8px;font-size:13px;font-weight:700;border:none;cursor:pointer;">&#11015; Download Template</button>
@@ -914,7 +914,7 @@
           </div>
           <div>
             <label style="display:block;font-size:12px;font-weight:700;color:#64748b;margin-bottom:4px;">MESSAGE *</label>
-            <textarea id="ntc_msg" rows="3" placeholder="Notice ka full message..." style="width:100%;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:14px;outline:none;resize:vertical;box-sizing:border-box;"></textarea>
+            <textarea id="ntc_msg" rows="3" placeholder="Full notice message..." style="width:100%;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:14px;outline:none;resize:vertical;box-sizing:border-box;"></textarea>
           </div>
           <div style="display:flex;gap:12px;flex-wrap:wrap;">
             <div style="flex:1;min-width:180px;">
@@ -1240,7 +1240,7 @@
         </label>
       </div>
       <div style="grid-column:1/-1;border-top:1px solid #e2e8f0;margin-top:4px;padding-top:12px;">
-        <div style="font-size:12px;font-weight:700;color:#64748b;margin-bottom:10px;">&#8593; INCREMENT (optional — sirf tab fill karo jab is mahine increment hua ho)</div>
+        <div style="font-size:12px;font-weight:700;color:#64748b;margin-bottom:10px;">&#8593; INCREMENT (optional — fill only if an increment applies this month)</div>
       </div>
       <div><label>Increment Effective Date</label><input id="sal_inc_date" type="date"/></div>
       <div><label>New Salary After Increment (₹)</label><input id="sal_inc_salary" type="number" placeholder="New basic pay"/></div>
@@ -1317,7 +1317,7 @@
       <div><label>Check-in Time</label><input id="mod_in" type="time"/></div>
       <div><label>Check-out Time</label><input id="mod_out" type="time"/></div>
     </div>
-    <p style="font-size:12px;color:#64748b;margin-top:8px;">Working hours aur status automatically recalculate ho jayega.</p>
+    <p style="font-size:12px;color:#64748b;margin-top:8px;">Working hours and status will be recalculated automatically.</p>
     <div class="modal-actions">
       <button class="btn-cancel" onclick="document.getElementById('attModifyModal').style.display='none'">Cancel</button>
       <button class="btn-sm" onclick="submitModifyTime()">Update Time</button>
@@ -3070,14 +3070,14 @@ async function loadSalaryRecords() {
 }
 
 async function approveSalary(empId, month, year) {
-  if (!confirm('Is employee ka salary approve aur lock karo?')) return;
+  if (!confirm('Approve and lock this employee\'s salary?')) return;
   const data = await api('/salary/approve', { method:'POST', body: JSON.stringify({ emp_id: empId, month, year }) });
   showToast(data.message, data.success ? 'success' : 'error');
   if (data.success) loadSalaryRecords();
 }
 
 async function unlockSalary(empId, month, year) {
-  if (!confirm('Salary unlock karo? Dobara calculate ho sakta hai.')) return;
+  if (!confirm('Unlock salary? It can be recalculated.')) return;
   const data = await api('/salary/approve', { method:'DELETE', body: JSON.stringify({ emp_id: empId, month, year }) });
   showToast(data.message, data.success ? 'success' : 'error');
   if (data.success) loadSalaryRecords();
@@ -3086,7 +3086,7 @@ async function unlockSalary(empId, month, year) {
 async function approveAllSalary() {
   const month = document.getElementById('recMonth').value;
   const year  = document.getElementById('recYear').value;
-  if (!confirm(`${month}/${year} ke sabhi calculated salaries approve karo?`)) return;
+  if (!confirm(`Approve all calculated salaries for ${month}/${year}?`)) return;
   const data = await api('/salary/approve-all', { method:'POST', body: JSON.stringify({ month, year }) });
   showToast(data.message, data.success ? 'success' : 'error');
   if (data.success) loadSalaryRecords();
@@ -3388,7 +3388,7 @@ async function loadHolidays() {
 async function addHoliday() {
   const date = document.getElementById('hol_date').value;
   const name = document.getElementById('hol_name').value.trim();
-  if (!date || !name) { showToast('Date aur name dono required hai', 'error'); return; }
+  if (!date || !name) { showToast('Both date and name are required', 'error'); return; }
   const data = await api('/admin/holidays', {
     method: 'POST',
     body: JSON.stringify({ holiday_date: date, holiday_name: name })
@@ -3402,7 +3402,7 @@ async function addHoliday() {
 }
 
 async function deleteHoliday(id, name) {
-  if (!confirm(`"${name}" ko holiday list se remove karo?`)) return;
+  if (!confirm(`Remove "${name}" from the holiday list?`)) return;
   const data = await api(`/admin/holidays/${id}`, { method: 'DELETE' });
   showToast(data.message, data.success ? 'success' : 'error');
   if (data.success) loadHolidays();
@@ -3427,7 +3427,7 @@ async function loadNotices() {
       <td style="font-size:12px;color:#64748b;">${n.created_by || '-'}</td>
       <td><button class="btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteNotice(${n.id},'${n.title.replace(/'/g,"\\'")}')">Delete</button></td>
     </tr>`;
-  }).join('') : '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:20px">Koi notice nahi hai abhi</td></tr>';
+  }).join('') : '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:20px">No notices yet</td></tr>';
 }
 
 async function addNotice() {
@@ -3436,10 +3436,10 @@ async function addNotice() {
   const start_at = document.getElementById('ntc_start').value;
   const end_at   = document.getElementById('ntc_end').value;
   if (!title || !message || !start_at || !end_at) {
-    showToast('Sabhi fields required hain', 'error'); return;
+    showToast('All fields are required', 'error'); return;
   }
   if (new Date(end_at) <= new Date(start_at)) {
-    showToast('End time, start time ke baad honi chahiye', 'error'); return;
+    showToast('End time must be after start time', 'error'); return;
   }
   const data = await api('/admin/notices', {
     method: 'POST',
@@ -3456,7 +3456,7 @@ async function addNotice() {
 }
 
 async function deleteNotice(id, title) {
-  if (!confirm(`"${title}" notice delete karo?`)) return;
+  if (!confirm(`Delete the notice "${title}"?`)) return;
   const data = await api(`/admin/notices/${id}`, { method: 'DELETE' });
   showToast(data.message, data.success ? 'success' : 'error');
   if (data.success) loadNotices();
@@ -3775,7 +3775,7 @@ async function downloadTemplate() {
 async function importAttendance() {
   const fileInput = document.getElementById('attImportFile');
   const resultDiv = document.getElementById('importResult');
-  if (!fileInput.files.length) { showToast('Pehle file select karo', 'error'); return; }
+  if (!fileInput.files.length) { showToast('Please select a file first', 'error'); return; }
 
   resultDiv.innerHTML = '<p style="color:#64748b;font-size:13px;">Importing...</p>';
   resultDiv.style.display = 'block';

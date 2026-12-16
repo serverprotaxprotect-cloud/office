@@ -76,7 +76,7 @@ function mapGSTClient(row) {
 
 function providerErrorMessage(err) {
   if (err.code === 'GST_PROVIDER_NOT_CONFIGURED') {
-    return 'GST API provider configure nahi hai. GST/GSP API endpoint aur token env me set karne ke baad live verification/sync chalega.';
+    return 'GST API provider is not configured. Live verification/sync will work after the GST/GSP API endpoint and token are set in the environment.';
   }
   if (err.code === 'GST_PROVIDER_REJECTED') return err.message;
   return err.message || 'GST API request failed';
