@@ -38,6 +38,7 @@
     .cd-item h3{margin:0 0 6px;font-size:14px;color:#1e293b}.cd-item .cd-msg{font-size:13px;line-height:1.6;color:#334155;white-space:pre-wrap}
     .cd-item .cd-date{font-size:11px;color:#94a3b8;margin-bottom:6px}
     .cd-item textarea{width:100%;box-sizing:border-box;min-height:80px;margin-top:10px;border:1px solid #cbd5e1;border-radius:8px;padding:9px;font:inherit;font-size:13px;resize:vertical}
+    .cd-item textarea.cd-wnote{min-height:56px}
     .cd-item .cd-err{color:#dc2626;font-size:12px;margin-top:6px;min-height:14px}
     .cd-btn{border:0;border-radius:8px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;background:#2563eb;color:#fff;margin-top:8px}
     .cd-btn:disabled{opacity:.6;cursor:default}
@@ -178,7 +179,8 @@
           ${g.line ? `<div style="margin-bottom:6px">${esc(g.line)}</div>` : ''}
           Aaj kitne aage badhe? <input type="number" min="0" class="n" placeholder="0">
           <input class="note" maxlength="300" placeholder="Kya hua, kya atka (jaise: 5 ka payment pending)"></div>`;
-      }).join('')}`;
+      }).join('')}
+      <textarea class="cd-wnote" maxlength="2000" placeholder="${tasks.length || bulk.length ? 'Aur kuch? Aaj ka kaam apne shabdon mein (optional)' : 'Aaj aapne kya-kya kaam kiya, yahan likhiye...'}"></textarea>`;
   }
 
   function renderPopup(list, stats) {
@@ -266,6 +268,8 @@
       const note = b.querySelector('.note').value.trim();
       if (n !== '' || note) lines.push(`${b.querySelector('b').textContent}: aaj ${n || 0} aage badhe${note ? ' - ' + note : ''}`);
     });
+    const wn = item.querySelector('.cd-wnote');
+    if (wn && wn.value.trim()) lines.push('Note: ' + wn.value.trim());
     return { lines, errs };
   }
 
@@ -297,7 +301,7 @@
       if (item.dataset.kind === 'wrap') {
         const { lines, errs } = await saveWrap(item);
         if (errs.length) { err.textContent = 'Ye update nahi hue: ' + errs.join(' | '); }
-        if (!lines.length && !errs.length) { err.textContent = 'Kam se kam ek task par tap karo ya bulk kaam ki ginti likho 🙂'; btn.disabled = false; return; }
+        if (!lines.length && !errs.length) { err.textContent = 'Kam se kam ek task par tap karo, ginti likho, ya neeche apne kaam ke baare mein likho 🙂'; btn.disabled = false; return; }
         if (!lines.length) { btn.disabled = false; return; }
         text = 'Daily Wrap:\n' + lines.join('\n') + (errs.length ? '\nNahi hue: ' + errs.join(' | ') : '');
       } else if (!text) {
