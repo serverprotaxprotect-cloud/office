@@ -98,6 +98,7 @@ async function pointsBetween(org, d0, d1) {
                  SELECT DISTINCT h.updated_by_id AS emp_id, h.task_id, (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date AS d
                    FROM task_history h, wk
                   WHERE COALESCE(h.action,'') <> 'Created'
+                    AND NOT EXISTS (SELECT 1 FROM claude_task_points dp WHERE dp.task_id = h.task_id AND dp.kind = 'duplicate')
                     AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
                     AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1) x GROUP BY 1),
        att AS (SELECT a.emp_id, COUNT(*) FILTER (WHERE a.first_in IS NOT NULL AND a.first_in::time <= $1::time)::int AS on_time_days,
@@ -113,7 +114,7 @@ async function pointsBetween(org, d0, d1) {
               (t.due_date IS NULL OR t.completion_date <= t.due_date) AS on_time,
               (t.due_date IS NOT NULL AND t.completion_date <= t.due_date) AS on_time_bonus,
               EXISTS (SELECT 1 FROM task_stage_links l WHERE l.parent_task_id = t.task_id) AS is_job,
-              p.points AS override
+              p.points AS override, p.kind AS override_kind
          FROM tasks t
          JOIN task_history h ON h.task_id = t.task_id AND h.new_status = 'Completed' AND h.updated_by_id = t.assigned_to_id
          LEFT JOIN claude_task_points p ON p.task_id = t.task_id, wk
@@ -246,13 +247,14 @@ router.get('/task-points/:taskId', authMiddleware, ready, async (req, res) => {
     const r = await db.query(
       `SELECT t.task_id, t.work_name, t.completion_remark, t.status,
               EXISTS (SELECT 1 FROM task_stage_links l WHERE l.parent_task_id = t.task_id) AS is_job,
-              p.points AS override, p.set_by_name
+              p.points AS override, p.set_by_name, p.reason, p.kind
          FROM tasks t LEFT JOIN claude_task_points p ON p.task_id = t.task_id
         WHERE t.task_id = $1`, [req.params.taskId]);
     if (!r.rows.length) return res.status(404).json({ success: false, message: 'Task not found' });
     const t = r.rows[0];
     const v = workPoints.taskPoints({ ...t, on_time_bonus: false });
     res.json({ success: true, task_id: t.task_id, points: v.base, is_job: t.is_job, override: t.override, set_by: t.set_by_name || null,
+      reason: t.reason || null, kind: t.kind || null,
       can_edit: await desk.canViewReport(req.user) });
   } catch (err) {
     console.error('claude desk task points:', err.message);
@@ -260,7 +262,7 @@ router.get('/task-points/:taskId', authMiddleware, ready, async (req, res) => {
   }
 });
 
-// ── PUT /api/claude-desk/task-points/:taskId {points|null} ── owner / manager set a task's points by hand
+// ── PUT /api/claude-desk/task-points/:taskId {points|null, reason?, kind?: manual|duplicate} ── owner / manager set a task's points by hand
 router.put('/task-points/:taskId', authMiddleware, ready, viewerOnly, async (req, res) => {
   try {
     const raw = req.body ? req.body.points : null;
@@ -272,13 +274,16 @@ router.put('/task-points/:taskId', authMiddleware, ready, viewerOnly, async (req
     if (!Number.isInteger(pts) || pts < 0 || pts > 30) return res.status(400).json({ success: false, message: 'Points must be a whole number from 0 to 30' });
     const t = await db.query(`SELECT 1 FROM tasks WHERE task_id=$1`, [req.params.taskId]);
     if (!t.rows.length) return res.status(404).json({ success: false, message: 'Task not found' });
+    const kind = req.body.kind === 'duplicate' ? 'duplicate' : 'manual';
+    if (kind === 'duplicate' && pts !== 0) return res.status(400).json({ success: false, message: 'A duplicate task must be set to 0 points' });
+    const reason = req.body.reason ? String(req.body.reason).trim().slice(0, 1000) : null;
     await db.query(
-      `INSERT INTO claude_task_points (organization_id, task_id, points, set_by_id, set_by_name)
-       VALUES ($1,$2,$3,$4,$5)
+      `INSERT INTO claude_task_points (organization_id, task_id, points, set_by_id, set_by_name, reason, kind)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
        ON CONFLICT (organization_id, task_id) DO UPDATE SET points=EXCLUDED.points, set_by_id=EXCLUDED.set_by_id,
-         set_by_name=EXCLUDED.set_by_name, updated_at=NOW()`,
-      [req.user.organization_id, req.params.taskId, pts, req.user.emp_id || req.user.username || null, req.user.formal_name || req.user.name || null]);
-    res.json({ success: true, override: pts });
+         set_by_name=EXCLUDED.set_by_name, reason=EXCLUDED.reason, kind=EXCLUDED.kind, updated_at=NOW()`,
+      [req.user.organization_id, req.params.taskId, pts, req.user.emp_id || req.user.username || null, req.user.formal_name || req.user.name || null, reason, kind]);
+    res.json({ success: true, override: pts, kind, reason });
   } catch (err) {
     console.error('claude desk set task points:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
