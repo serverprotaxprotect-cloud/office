@@ -2394,8 +2394,8 @@
 <script src="/assets/address-autocomplete.js"></script>
 <script src="/assets/auth-session.js"></script>
 <script src="/assets/claude-desk.js?v=20261216-5"></script>
-<script src="/assets/work-flow.js?v=20261215-3"></script>
-<script src="/assets/task-actions.js?v=20261215-1"></script>
+<script src="/assets/work-flow.js?v=20261216-1"></script>
+<script src="/assets/task-actions.js?v=20261216-1"></script>
 <script src="/assets/payment-request.js"></script>
 <script>
 // ── Auth & RBAC ───────────────────────────────────────────────
@@ -3718,7 +3718,7 @@ async function loadTasks(view) {
         <td title="${t.client_id||''}">${client.substring(0,26)}</td>
         <td>${(t.work_name||'--').substring(0,28)}${window.WF ? WF.badge(t, kids, child) : ''}</td>
         <td>${deptBadge(t)}</td>
-        ${showAssign ? `<td>${t.assigned_to_name||'--'}</td>` : ''}
+        ${showAssign ? `<td>${canComplete && window.TA ? `<span class="ta-who" title="Click = reassign" onclick="event.stopPropagation();TA.reassignOne('${taskId}')">${h(t.assigned_to_name||'--')} <b>&#9998;</b></span>` : h(t.assigned_to_name||'--')}</td>` : ''}
         ${showCreatedBy ? `<td>${t.created_by_name||'--'}</td>` : ''}
         <td><span class="pri ${priClass(t.priority)}">${t.priority||'--'}</span></td>
         <td>${statusBadge(t.status)}</td>
@@ -3945,6 +3945,7 @@ async function viewTask(taskId) {
   const data = await api(`/tasks/${taskId}`, { cache: false });
   if (!data.success) { showToast('Task not found','error'); return; }
   const t = data.task; const h = data.history || [];
+  window.__tdTask = t;
 
   document.getElementById('taskDetailContent').innerHTML = `
     <div class="task-detail">
@@ -3954,7 +3955,7 @@ async function viewTask(taskId) {
       <div class="detail-grid">
         <div class="detail-item"><label>Client</label><div class="val">${t.legal_name||t.business_name||t.client_id||'--'}</div></div>
         <div class="detail-item"><label>Work</label><div class="val">${t.work_name||'--'}</div></div>
-        <div class="detail-item"><label>Assigned To</label><div class="val">${t.assigned_to_name||'--'}</div></div>
+        <div class="detail-item"><label>Assigned To</label><div class="val">${t.assigned_to_name||'--'}${window.TA && !['Completed','Cancelled'].includes(t.status) ? ` <button class="btn-sm btn-edit" style="padding:2px 8px;font-size:11px" onclick="TA.remember([window.__tdTask]);TA.reassignOne('${jsArg(t.task_id)}')">&#128100; Badlo</button>` : ''}</div></div>
         <div class="detail-item"><label>Created By</label><div class="val">${t.created_by_name||'--'}</div></div>
         <div class="detail-item"><label>Due Date</label><div class="val" style="${t.is_overdue?'color:#dc2626':''}">
           ${fmtDate(t.due_date)}${t.is_overdue?' ⚠️':''}

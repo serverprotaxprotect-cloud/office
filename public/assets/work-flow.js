@@ -39,6 +39,10 @@
     .wf-add input[type=text]{flex:1;min-width:180px}
     .wf-chip{display:inline-block;font-size:10.5px;font-weight:700;border-radius:10px;padding:1px 7px;margin-top:3px;cursor:pointer}
     .wf-chip.job{background:#ede9fe;color:#5b21b6}.wf-chip.stage{background:#e0f2fe;color:#075985}
+    .wf-who{border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;font:inherit;font-size:12px;max-width:170px;background:#fff;cursor:pointer}
+    .wf-who:hover{border-color:#2563eb}.wf-who.wf-saved{border-color:#16a34a;background:#dcfce7}
+    .wf-all{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:#334155;margin:0 0 8px}
+    .wf-all select{border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;font:inherit;font-size:12px}
     .wf-parent{background:#e0f2fe;border:1px solid #bae6fd;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-bottom:12px}
     .wfm-flow{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.06);padding:14px 16px;margin-bottom:14px}
     .wfm-flow label{display:block;font-size:11px;font-weight:700;color:#64748b;margin:8px 0 3px}
@@ -80,11 +84,14 @@
       const pct = j.total ? Math.round((j.done * 100) / j.total) : 0;
       html += `<div class="wf-card"><h4><span>&#129513; Job stages: ${j.done}/${j.total} done</span></h4>
         <div class="wf-bar"><span style="width:${pct}%"></span></div>
+        ${j.stages.some((s) => !['Completed', 'Cancelled'].includes(s.status)) ? `<div class="wf-all">&#128100; Saare khule stages ek saath do:
+          <select class="wf-all-sel"><option value="">-- employee chuno --</option>${empOptions('')}</select>
+          <button class="btn-sm btn-edit" onclick="WF.assignAll(this,'${jsq(t.task_id)}')">Assign</button></div>` : ''}
         <table class="wf-tbl"><thead><tr><th>#</th><th>Stage</th><th>Kiske paas</th><th>Status</th><th>Due</th><th></th></tr></thead><tbody>
         ${j.stages.map((s, i) => {
           const done = ['Completed', 'Cancelled'].includes(s.status);
           return `<tr><td>${s.is_extra ? '+' : i + 1}</td><td>${esc(s.stage_name)}${s.is_extra ? ' <small style="color:#64748b">(sub-task)</small>' : ''}</td>
-            <td>${esc(s.assigned_to_name || '--')}</td>
+            <td>${done ? esc(s.assigned_to_name || '--') : whoSelect(s)}</td>
             <td class="${done ? 'wf-done' : (s.is_overdue ? 'wf-late' : '')}">${esc(s.status)}${done && s.completion_date ? ' <small>' + fmtDate(s.completion_date) + '</small>' : ''}</td>
             <td>${fmtDate(s.due_date)}</td>
             <td style="white-space:nowrap"><button class="btn-sm btn-view" onclick="viewTask('${jsq(s.task_id)}')">View</button>
@@ -92,7 +99,7 @@
         }).join('')}
         </tbody></table>
         ${isOpen ? addForm(t.task_id) : ''}
-        <div style="font-size:11px;color:#64748b;margin-top:6px">Har stage alag task hai: "Update / Assign" se kisi bhi employee ko de sakte hain, uski list mein dikhega aur usi ke kaam mein ginega. Job tabhi complete hogi jab saare stages ho jayenge.</div>
+        <div style="font-size:11px;color:#64748b;margin-top:6px">Har stage alag task hai: "Kiske paas" mein naam badlo to wahin turant reassign ho jata hai (ya "Update / Assign" se status bhi badlo), uski list mein dikhega aur usi ke kaam mein ginega. Job tabhi complete hogi jab saare stages ho jayenge.</div>
       </div>`;
     } else if (!data.parent && isOpen) {
       const f = await flows();
@@ -103,6 +110,55 @@
         ${addForm(t.task_id)}</div>`;
     }
     box.innerHTML = html;
+  }
+
+  // Quick reassign from the stage table (Gupta, 16 Dec): pick a name, saved at once.
+  function empList() { return (typeof META !== 'undefined' && META.employees) ? META.employees : []; }
+  function empOptions(cur) {
+    return empList().map((e) => `<option value="${esc(e.emp_id)}" data-name="${esc(e.formal_name || e.name)}"${e.emp_id === cur ? ' selected' : ''}>${esc(e.formal_name || e.name)}</option>`).join('');
+  }
+  function whoSelect(s) {
+    const list = empList();
+    if (!list.length) return esc(s.assigned_to_name || '--');
+    const known = list.some((e) => e.emp_id === s.assigned_to_id);
+    return `<select class="wf-who" title="Naam badlo = turant reassign" data-task="${esc(s.task_id)}" data-cur="${esc(s.assigned_to_id || '')}" onchange="WF.reassign(this)">
+      ${known ? '' : `<option value="${esc(s.assigned_to_id || '')}" selected>${esc(s.assigned_to_name || '--')}</option>`}${empOptions(s.assigned_to_id)}</select>`;
+  }
+  async function putAssign(taskId, sel) {
+    const opt = sel.options[sel.selectedIndex];
+    return call(`/tasks/${encodeURIComponent(taskId)}`, { method: 'PUT', body: JSON.stringify({ assigned_to_id: sel.value, assigned_to_name: opt.dataset.name || opt.textContent.trim() }) });
+  }
+  async function reassign(sel) {
+    const taskId = sel.dataset.task;
+    if (!sel.value || sel.value === sel.dataset.cur) return;
+    sel.disabled = true;
+    try {
+      await putAssign(taskId, sel);
+      sel.dataset.cur = sel.value;
+      sel.classList.add('wf-saved');
+      setTimeout(() => sel.classList.remove('wf-saved'), 1500);
+      toast(`${taskId} ab ${sel.options[sel.selectedIndex].textContent.trim()} ke paas`, 'success');
+      refresh();
+    } catch (e) {
+      sel.value = sel.dataset.cur;
+      toast(e.message || 'Reassign nahi hua', 'error');
+    } finally { sel.disabled = false; }
+  }
+  async function assignAll(btn, jobId) {
+    const box = btn.closest('.wf-card');
+    const pick = box.querySelector('.wf-all-sel');
+    if (!pick.value) { toast('Pehle employee chuno', 'error'); return; }
+    const sels = [...box.querySelectorAll('.wf-who')].filter((x) => x.dataset.cur !== pick.value);
+    if (!sels.length) { toast('Saare stages pehle se usi ke paas hain', 'success'); return; }
+    btn.disabled = true;
+    let ok = 0; const fails = [];
+    for (const x of sels) {
+      x.value = pick.value;
+      try { await putAssign(x.dataset.task, x); x.dataset.cur = x.value; ok++; } catch (e) { x.value = x.dataset.cur; fails.push(x.dataset.task); }
+    }
+    btn.disabled = false;
+    toast(`${ok} stages ${pick.options[pick.selectedIndex].textContent.trim()} ko diye${fails.length ? `, ${fails.length} nahi hue` : ''}`, fails.length ? 'error' : 'success');
+    refresh();
   }
 
   function addForm(taskId) {
@@ -351,7 +407,7 @@
     } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
   }
 
-  window.WF = { renderJob, addSubtask, applyFlow, badge, group, toggle, newFlow, saveFlow, loadTracker, filterTracker };
+  window.WF = { renderJob, reassign, assignAll, addSubtask, applyFlow, badge, group, toggle, newFlow, saveFlow, loadTracker, filterTracker };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(setupMasterPage, 800));
   else setTimeout(setupMasterPage, 800);
 })();

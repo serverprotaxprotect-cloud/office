@@ -31,6 +31,7 @@
     .ta-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:6px;font-size:13px;cursor:pointer}
     .ta-menu button:hover{background:#f1f5f9}
     .ta-chk{margin-right:6px;vertical-align:middle;cursor:pointer}
+    .ta-who{cursor:pointer;border-bottom:1px dashed #94a3b8;white-space:nowrap}.ta-who b{color:#2563eb;font-size:11px;opacity:.6}.ta-who:hover{color:#2563eb}.ta-who:hover b{opacity:1}
     .ta-chips{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}
     .ta-chips span{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:12px;padding:3px 9px;font-size:11.5px;cursor:pointer}
     .ta-chips span:hover{background:#e0f2fe;border-color:#bae6fd}
@@ -86,6 +87,7 @@
       ['&#9998; Quick update (remark / status)', () => quick(id)],
     ];
     if (!closed(t) && !openStages(t)) items.push(['&#10003; Mark as Complete', () => window.markTaskComplete(id)]);
+    if (!closed(t)) items.push(['&#128100; Reassign (jaldi)', () => reassignOne(id)]);
     items.push(['&#9881; Poora update (reassign, fees...)', () => window.quickUpdate(id, t.status, t.priority, t.due_date || '')]);
     items.push(['&#128172; Chat', () => window.openChatForTask(id, t.client_id || '', t.legal_name || t.business_name || '', t.work_name || 'Task')]);
     menuEl = document.createElement('div');
@@ -237,6 +239,27 @@
     }
   }
 
+  function reassignOne(id) {
+    const t = findTask(id);
+    modal(`Reassign <small style="font-size:12px;color:#64748b">${esc(id)} &middot; ${esc(t.work_name || '')}</small>`,
+      `<div style="font-size:12.5px;color:#475569;margin-bottom:6px">Abhi: <b>${esc(t.assigned_to_name || '--')}</b></div>
+      <label>Kise dena hai *</label><select class="ta-e"><option value="">-- chuno --</option>${employeeOptions()}</select>
+      <label>Remark (optional)</label><textarea class="ta-r" rows="2" placeholder="Jaise: Akanchha leave par hai"></textarea>`, 'Reassign karo', async (w) => {
+      const sel = w.querySelector('.ta-e');
+      if (!sel.value) throw new Error('Employee chuno');
+      if (sel.value === t.assigned_to_id) throw new Error('Ye task pehle se usi ke paas hai');
+      const b = { assigned_to_id: sel.value, assigned_to_name: sel.options[sel.selectedIndex].dataset.name };
+      const r = w.querySelector('.ta-r').value.trim();
+      if (r) b.internal_remark = r;
+      if (!t.due_date) b.due_date = today();
+      const d = await callApi(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(b) });
+      if (!d.success) throw new Error(d.message || 'Reassign nahi hua');
+      toast(`${id} ab ${b.assigned_to_name} ke paas`, 'success');
+      refresh();
+    });
+    setTimeout(() => { const s = document.querySelector('.ta-box .ta-e'); if (s) s.focus(); }, 50);
+  }
+
   function bulk(kind) {
     const ids = pickedIds();
     if (!ids.length) return;
@@ -290,5 +313,5 @@
     enhanceCompleteModal();
   }
 
-  window.TA = { actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember };
+  window.TA = { reassignOne, actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember };
 })();
