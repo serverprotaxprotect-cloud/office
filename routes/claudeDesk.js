@@ -68,15 +68,26 @@ router.post('/my/:id/reason', authMiddleware, ready, async (req, res) => {
 // ── Fun side: streaks, badges and the weekly leaderboard ──────
 // Points (Mon-Sat, IST): see pointsBetween and utils/workPoints.js.
 const ONTIME = '10:20:59';
-// The contest started in the week of Monday 14 Dec 2026: no "last week's star" from before that.
+// The contest started on Monday 14 Dec 2026. Since 19 Dec (Gupta) a contest week runs from
+// Saturday 3:00 PM IST, when the winner is announced, to the next Saturday 3:00 PM IST.
 const CONTEST_START = '2026-12-14';
-function lastWeekCounts() {
+const CONTEST_START_TS = Date.parse('2026-12-14T00:00:00+05:30');
+const WEEK_MS = 7 * 86400000;
+// Start (ms) of the contest week weeksAgo back from now (0 = the running week).
+function weekStartMs(weeksAgo = 0) {
   const ist = new Date(Date.now() + 19800000);
-  const dow = (ist.getUTCDay() + 6) % 7; // Monday = 0
-  const thisMonday = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - dow));
-  const lastMonday = new Date(thisMonday.getTime() - 7 * 86400000).toISOString().slice(0, 10);
-  return lastMonday >= CONTEST_START;
+  // latest Saturday 15:00 IST at or before now
+  let sat = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 15, 0, 0) - 19800000;
+  const dow = ist.getUTCDay(); // Saturday = 6
+  sat -= ((dow + 1) % 7) * 86400000;
+  if (sat > Date.now()) sat -= WEEK_MS;
+  return sat - weeksAgo * WEEK_MS;
 }
+function weekRange(weeksAgo = 0) {
+  const s = weekStartMs(weeksAgo);
+  return [Math.max(s, CONTEST_START_TS), s + WEEK_MS];
+}
+function lastWeekCounts() { return weekRange(1)[1] > CONTEST_START_TS; }
 
 // Date helpers (IST, YYYY-MM-DD).
 function istToday() { return new Date(Date.now() + 19800000).toISOString().slice(0, 10); }
@@ -84,14 +95,17 @@ function addDays(d, n) { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.ge
 function mondayOf(d) { const x = new Date(d + 'T00:00:00Z'); return addDays(d, -((x.getUTCDay() + 6) % 7)); }
 function monthStart(d, monthsAgo = 0) { const x = new Date(d + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() - monthsAgo, 1)).toISOString().slice(0, 10); }
 
-// Points of every active employee between d0 (incl.) and d1 (excl.), IST dates.
-async function pointsBetween(org, d0, d1) {
+// Points of every active employee between t0 (incl.) and t1 (excl.): ms timestamps, or IST dates (YYYY-MM-DD).
+// A day's attendance belongs to the period that holds noon IST of that day.
+const toTs = (v) => (typeof v === 'number' ? new Date(v).toISOString() : v + 'T00:00:00+05:30');
+async function pointsBetween(org, t0, t1) {
+  const d0 = toTs(t0), d1 = toTs(t1);
   // Effort-based (Gupta, 16 Dec): each completed task earns 1-10 points by the kind of work
   // (utils/workPoints.js), +1 if done by its due date; updates: 1 per task per day (creating
   // a task is not an update); +2 per day in by 10:20.
   const [base, done] = await Promise.all([
     db.query(
-      `WITH wk AS (SELECT $2::date AS d0, $3::date AS d1),
+      `WITH wk AS (SELECT $2::timestamptz AS d0, $3::timestamptz AS d1),
        emp AS (SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist
                  WHERE status='Active' AND emp_id NOT IN ('PTP-0001','PTP-0002') AND emp_id NOT ILIKE 'ZZ%'),
        upd AS (SELECT x.emp_id, COUNT(*)::int AS n FROM (
@@ -99,17 +113,18 @@ async function pointsBetween(org, d0, d1) {
                    FROM task_history h, wk
                   WHERE COALESCE(h.action,'') <> 'Created'
                     AND NOT EXISTS (SELECT 1 FROM claude_task_points dp WHERE dp.task_id = h.task_id AND dp.kind = 'duplicate')
-                    AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
-                    AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1) x GROUP BY 1),
+                    AND h.updated_at >= wk.d0 AND h.updated_at < wk.d1) x GROUP BY 1),
        att AS (SELECT a.emp_id, COUNT(*) FILTER (WHERE a.first_in IS NOT NULL AND a.first_in::time <= $1::time)::int AS on_time_days,
                       COUNT(*)::int AS days
-                 FROM daily_attendance a, wk WHERE a.date::date >= wk.d0 AND a.date::date < wk.d1 GROUP BY 1)
+                 FROM daily_attendance a, wk
+                WHERE ((a.date::date + time '12:00') AT TIME ZONE 'Asia/Kolkata') >= wk.d0
+                  AND ((a.date::date + time '12:00') AT TIME ZONE 'Asia/Kolkata') < wk.d1 GROUP BY 1)
        SELECT emp.emp_id, emp.name, COALESCE(upd.n,0) AS updates,
               COALESCE(att.on_time_days,0) AS on_time_days, COALESCE(att.days,0) AS days
          FROM emp LEFT JOIN upd USING (emp_id) LEFT JOIN att USING (emp_id)`, [ONTIME, d0, d1]),
     // only tasks the assignee completed themselves (bulk completions by admin/Claude don't count)
     db.query(
-      `WITH wk AS (SELECT $1::date AS d0, $2::date AS d1)
+      `WITH wk AS (SELECT $1::timestamptz AS d0, $2::timestamptz AS d1)
        SELECT DISTINCT ON (t.task_id) t.assigned_to_id AS emp_id, t.task_id, t.work_name, t.completion_remark,
               (t.due_date IS NULL OR t.completion_date <= t.due_date) AS on_time,
               (t.due_date IS NOT NULL AND t.completion_date <= t.due_date) AS on_time_bonus,
@@ -119,8 +134,7 @@ async function pointsBetween(org, d0, d1) {
          JOIN task_history h ON h.task_id = t.task_id AND h.new_status = 'Completed' AND h.updated_by_id = t.assigned_to_id
          LEFT JOIN claude_task_points p ON p.task_id = t.task_id, wk
         WHERE t.status='Completed' AND t.active_flag=true
-          AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date >= wk.d0
-          AND (h.updated_at AT TIME ZONE 'Asia/Kolkata')::date < wk.d1`, [d0, d1]),
+          AND h.updated_at >= wk.d0 AND h.updated_at < wk.d1`, [d0, d1]),
   ]);
   const per = new Map();
   for (const t of done.rows) {
@@ -136,10 +150,10 @@ async function pointsBetween(org, d0, d1) {
   }).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
 }
 
-// weeksAgo 0 = this week, 1 = last week.
+// weeksAgo 0 = this week, 1 = last week (Saturday 3 PM to Saturday 3 PM).
 function weekPoints(org, weeksAgo = 0) {
-  const d0 = addDays(mondayOf(istToday()), -7 * weeksAgo);
-  return pointsBetween(org, d0, addDays(d0, 7));
+  const [t0, t1] = weekRange(weeksAgo);
+  return pointsBetween(org, t0, t1);
 }
 // monthsAgo 0 = this month, 1 = last month (never before the contest started).
 function monthPoints(org, monthsAgo = 0) {
@@ -287,6 +301,18 @@ router.put('/task-points/:taskId', authMiddleware, ready, viewerOnly, async (req
   } catch (err) {
     console.error('claude desk set task points:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ── GET /api/claude-desk/announcement ── the announcement showing now (any logged-in user)
+router.get('/announcement', authMiddleware, ready, async (req, res) => {
+  try {
+    const r = await db.query(
+      `SELECT id, kind, title, payload FROM claude_announcements
+        WHERE show_from <= NOW() AND show_until > NOW() ORDER BY show_from DESC LIMIT 1`);
+    res.json({ success: true, announcement: r.rows[0] || null });
+  } catch (err) {
+    res.json({ success: true, announcement: null });
   }
 });
 

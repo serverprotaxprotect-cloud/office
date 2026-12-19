@@ -288,6 +288,36 @@ router.put('/desk/checkins/:id', deskReady, async (req, res) => {
   }
 });
 
+// POST /api/claude/desk/announcements {kind?, title, payload, show_from (ISO), show_until (ISO)}
+// payload for kind eotw: {name, week_label, points, tasks, on_time, highlights:[..], runners_up:[..], cta}
+router.post('/desk/announcements', deskReady, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const title = desk.clean(b.title, 200);
+    const from = Date.parse(b.show_from), until = Date.parse(b.show_until);
+    if (!title || !b.payload || typeof b.payload !== 'object' || !from || !until || until <= from) {
+      return res.status(400).json({ success: false, message: 'title, payload, show_from and show_until required' });
+    }
+    const r = await db.query(
+      `INSERT INTO claude_announcements (organization_id, kind, title, payload, show_from, show_until)
+       VALUES ($1,$2,$3,$4::jsonb,$5,$6) RETURNING *`,
+      [req.user.organization_id, desk.clean(b.kind, 30) || 'eotw', title, JSON.stringify(b.payload), new Date(from).toISOString(), new Date(until).toISOString()]);
+    res.json({ success: true, announcement: r.rows[0] });
+  } catch (err) {
+    console.error('claude desk announce:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+// GET /api/claude/desk/announcements  DELETE /api/claude/desk/announcements/:id
+router.get('/desk/announcements', deskReady, async (req, res) => {
+  const r = await db.query(`SELECT * FROM claude_announcements WHERE organization_id=$1 ORDER BY id DESC LIMIT 50`, [req.user.organization_id]);
+  res.json({ success: true, announcements: r.rows });
+});
+router.delete('/desk/announcements/:id', deskReady, async (req, res) => {
+  const r = await db.query(`DELETE FROM claude_announcements WHERE id=$1 AND organization_id=$2 RETURNING id`, [req.params.id, req.user.organization_id]);
+  res.json({ success: !!r.rows.length });
+});
+
 // POST /api/claude/desk/reports {report_date?, title, body}
 router.post('/desk/reports', deskReady, async (req, res) => {
   try {
