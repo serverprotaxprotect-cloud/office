@@ -414,7 +414,7 @@
       <li>🔥 Update your tasks every day to build your streak and unlock badges</li>
       <li>🥷 Finish work before the due date to earn the Deadline Ninja badge</li>
       <li>🏅 Climb the levels: 🥉 Bronze → 🥈 Silver (100) → 🥇 Gold (300) → 💎 Platinum (700 total points)</li>
-    </ul><div style="margin-top:6px;color:#64748b;font-size:11px">Weekly points reset every Monday; your level keeps growing. The Employee of the Week is announced every Saturday evening and the Employee of the Month on the last working day of the month.</div></div>`;
+    </ul><div style="margin-top:6px;color:#64748b;font-size:11px">The week runs from Saturday 3 PM to the next Saturday 3 PM; the Employee of the Week is announced every Saturday at 3 PM and a new race starts right away. Your level keeps growing. The Employee of the Month is announced on the last working day of the month.</div></div>`;
 
   // ── Employee of the Week flyer: once a day on the office (client management) site ──
   // viewer = owner / manager (report viewers): same flyer, but the race only (no own rank).
@@ -507,7 +507,7 @@
           <textarea id="cdrInsText" maxlength="4000" placeholder="e.g. Accept this employee's reason and allow 2 days' relaxation. Or: Do not check late arrivals on Saturdays."></textarea>
           <button class="cd-btn" id="cdrInsSend" type="button">Send</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
-        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: each task completed by the employee earns 1-10 by effort (+1 if done by the due date), +1 per task per day for an update, +2 per day in by 10:20 AM. The manager can change a task's points on the task. Duplicate tasks earn no points (the employee can raise a dispute from the popup). Weekly points reset every Monday; the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Work pts</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="8">Loading...</td></tr></tbody></table></div></div>
+        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: each task completed by the employee earns 1-10 by effort (+1 if done by the due date), +1 per task per day for an update, +2 per day in by 10:20 AM. The manager can change a task's points on the task. Duplicate tasks earn no points (the employee can raise a dispute from the popup). The week runs from Saturday 3 PM to the next Saturday 3 PM (winner announced at 3 PM); the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Work pts</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="8">Loading...</td></tr></tbody></table></div></div>
         <div class="cdr-card"><h3>Claude's reports</h3><div id="cdrReports">Loading...</div></div>
         <div class="cdr-card"><h3>Employee check-ins</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
           <thead><tr><th>Date</th><th>Employee</th><th>Message</th><th>Employee's reply</th><th>Claude's verdict</th></tr></thead>
@@ -606,11 +606,125 @@
     }
   }
 
+  // ── 3. Announcements (Employee of the Week, Saturday 3 PM): an animated card, once per person ──
+  const annStyle = document.createElement('style');
+  annStyle.textContent = `
+    #cdAnn{position:fixed;inset:0;z-index:100002;background:rgba(5,5,20,.86);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;animation:cdFade .35s ease}
+    #cdAnn .wrap{position:relative;overflow:hidden;border-radius:22px;box-shadow:0 25px 80px rgba(0,0,0,.6)}
+    #cdAnn .stg{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;overflow:hidden;color:#fff;font-family:Inter,'Segoe UI',system-ui,sans-serif;
+      background:radial-gradient(ellipse at 50% 30%,#3b1d7a 0%,#1a1047 45%,#0b0a24 100%)}
+    #cdAnn .c{position:absolute;left:0;right:0;text-align:center;z-index:5}
+    #cdAnn .rays{position:absolute;left:540px;top:640px;width:1800px;height:1800px;margin:-900px 0 0 -900px;border-radius:50%;
+      background:repeating-conic-gradient(rgba(255,214,102,.10) 0 6deg,transparent 6deg 18deg);-webkit-mask:radial-gradient(circle,#000 20%,transparent 65%);mask:radial-gradient(circle,#000 20%,transparent 65%)}
+    #cdAnn .kick{top:150px;font-size:40px;letter-spacing:14px;font-weight:700;color:#fcd34d}
+    #cdAnn .ttl{top:215px;font-size:96px;font-weight:900;line-height:1.02}
+    #cdAnn svg.tr{position:absolute;left:340px;top:470px;width:400px;height:400px;z-index:5}
+    #cdAnn .nm{top:905px;font-size:104px;font-weight:900;white-space:nowrap;background:linear-gradient(90deg,#fde68a,#f59e0b,#fff7d6,#f59e0b,#fde68a);background-size:300% auto;-webkit-background-clip:text;background-clip:text;color:transparent}
+    #cdAnn .wk{top:1045px;font-size:38px;color:#c4b5fd;font-weight:600}
+    #cdAnn .cards{position:absolute;top:1130px;left:70px;right:70px;display:flex;gap:28px;z-index:5}
+    #cdAnn .card{flex:1;background:rgba(255,255,255,.09);border:2px solid rgba(252,211,77,.35);border-radius:32px;padding:34px 10px;text-align:center}
+    #cdAnn .card b{display:block;font-size:92px;font-weight:900;color:#fde68a;line-height:1}
+    #cdAnn .card span{display:block;font-size:30px;margin-top:12px;color:#e9d5ff;font-weight:600}
+    #cdAnn .hl{top:1420px;font-size:40px;line-height:1.5;font-weight:600}
+    #cdAnn .hl i{font-style:normal;color:#fcd34d}
+    #cdAnn .ru{top:1600px;font-size:34px;color:#c4b5fd;font-weight:600;padding:0 40px}
+    #cdAnn .ru b{color:#fff}
+    #cdAnn .cta{top:1720px;font-size:46px;font-weight:800;color:#fde68a;padding:0 30px}
+    #cdAnn .cfs{position:absolute;inset:0;z-index:1}
+    #cdAnn .cf{position:absolute;width:18px;height:30px;border-radius:4px}
+    #cdAnn .btns{display:flex;gap:10px}
+    #cdAnn .btns button{border:0;border-radius:22px;padding:10px 22px;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}
+    #cdAnn .btns .rp{background:rgba(255,255,255,.15);color:#fff}
+    #cdAnn .btns .ok{background:#fde68a;color:#4c1d95}
+  `;
+  document.head.appendChild(annStyle);
+
+  function showAnnouncement(a) {
+    if (!a || a.kind !== 'eotw' || document.getElementById('cdAnn')) return false;
+    const p = a.payload || {};
+    const key = 'cdAnn:' + a.id;
+    try { if (localStorage.getItem(key)) return false; } catch (e) { /* private mode */ }
+    const el = document.createElement('div');
+    el.id = 'cdAnn';
+    const hl = (p.highlights || []).slice(0, 2).map((h) => esc(h).replace(/^(\d+)/, '<i>$1</i>')).join('<br>');
+    const nmSize = String(p.name || '').length > 16 ? Math.max(70, Math.round(104 * 16 / String(p.name).length)) : 104;
+    el.innerHTML = `<div class="wrap" role="dialog" aria-label="${esc(a.title)}"><div class="stg">
+      <div class="rays"></div><div class="cfs"></div>
+      <div class="c kick">THIS WEEK'S STAR</div>
+      <div class="c ttl">EMPLOYEE<br>OF THE WEEK</div>
+      <svg class="tr" viewBox="0 0 200 200"><defs><linearGradient id="cdAnnG" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".45" stop-color="#fbbf24"/><stop offset="1" stop-color="#b45309"/></linearGradient></defs>
+        <path d="M60 30h80v40c0 30-18 52-40 52S60 100 60 70z" fill="url(#cdAnnG)"/>
+        <path d="M60 40H34c0 28 12 42 30 44M140 40h26c0 28-12 42-30 44" fill="none" stroke="url(#cdAnnG)" stroke-width="10" stroke-linecap="round"/>
+        <rect x="90" y="118" width="20" height="26" fill="url(#cdAnnG)"/><rect x="66" y="142" width="68" height="16" rx="4" fill="url(#cdAnnG)"/><rect x="56" y="158" width="88" height="20" rx="5" fill="#7c2d12"/>
+        <path d="M100 48l7 14 15 2-11 10 3 15-14-7-14 7 3-15-11-10 15-2z" fill="#fff" opacity=".9"/></svg>
+      <div class="c nm" style="font-size:${nmSize}px">${esc(p.name || '')}</div>
+      <div class="c wk">${esc(p.week_label || '')}</div>
+      <div class="cards"><div class="card"><b data-n="${Number(p.points) || 0}">0</b><span>Points</span></div><div class="card"><b data-n="${Number(p.tasks) || 0}">0</b><span>Tasks completed</span></div><div class="card"><b data-n="${Number(p.on_time) || 0}">0</b><span>On time</span></div></div>
+      <div class="c hl">${hl}</div>
+      <div class="c ru">${(p.runners_up || []).length ? 'Runners-up: ' + p.runners_up.slice(0, 3).map((n) => `<b>${esc(n)}</b>`).join(' · ') : ''}</div>
+      <div class="c cta">${esc(p.cta || 'A new race starts now. Will it be you?')}</div>
+    </div></div>
+    <div class="btns"><button class="rp" type="button">↻ Replay</button><button class="ok" type="button">Congratulations! 👏</button></div>`;
+    document.body.appendChild(el);
+    const wrap = el.querySelector('.wrap'), stg = el.querySelector('.stg');
+    const fit = () => {
+      const k = Math.min((innerHeight - 90) / 1920, (innerWidth - 24) / 1080);
+      wrap.style.width = 1080 * k + 'px'; wrap.style.height = 1920 * k + 'px'; stg.style.transform = `scale(${k})`;
+    };
+    fit(); window.addEventListener('resize', fit);
+    const q = (c) => stg.querySelector(c);
+    const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+    const back = (x) => { x = Math.min(1, Math.max(0, x)); return 1 + 2.7 * Math.pow(x - 1, 3) + 1.7 * Math.pow(x - 1, 2); };
+    const clamp = (x) => Math.min(1, Math.max(0, x));
+    const show = (e, t, t0, dy = 60) => { const v = ease((t - t0) / 0.6); e.style.opacity = v; e.style.transform = `translateY(${(1 - v) * dy}px)`; };
+    const cols = ['#fbbf24', '#f472b6', '#60a5fa', '#34d399', '#fde68a', '#c084fc', '#fff'];
+    const cf = [];
+    for (let i = 0; i < 80; i++) {
+      const d = document.createElement('div'); d.className = 'cf'; d.style.background = cols[i % 7]; q('.cfs').appendChild(d);
+      cf.push({ d, x: Math.random() * 1080, v: 220 + Math.random() * 260, r: Math.random() * 360, w: Math.random() * 400 - 200, s: Math.random() * 4, ph: Math.random() * 6 });
+    }
+    const nums = [...stg.querySelectorAll('.card b')];
+    const render = (t) => {
+      const ry = q('.rays'); ry.style.transform = `rotate(${t * 12}deg) scale(${ease(t / 1.2)})`; ry.style.opacity = ease(t / 1.2);
+      show(q('.kick'), t, 0.2); show(q('.ttl'), t, 0.5, 80);
+      const tr = q('svg.tr'); tr.style.opacity = clamp((t - 1) / 0.3); tr.style.transform = `scale(${back((t - 1) / 0.8)}) rotate(${Math.sin(t * 2) * 4}deg) translateY(${Math.sin(t * 2.4) * 10}px)`;
+      const nm = q('.nm'); nm.style.opacity = clamp((t - 2.2) / 0.4); nm.style.transform = `scale(${0.6 + 0.4 * back((t - 2.2) / 0.8)})`; nm.style.backgroundPosition = `${(t * 60) % 300}% center`;
+      show(q('.wk'), t, 2.8);
+      const cd = q('.cards'); cd.style.opacity = clamp((t - 3.3) / 0.4); cd.style.transform = `translateY(${(1 - clamp((t - 3.3) / 0.5)) * 60}px)`;
+      const cp = ease((t - 3.4) / 1.6); nums.forEach((b) => { b.textContent = Math.round(Number(b.dataset.n) * cp); });
+      show(q('.hl'), t, 5.4); show(q('.ru'), t, 6.8);
+      const ct = q('.cta'); show(ct, t, 8); if (t > 8.6) ct.style.transform = `scale(${1 + Math.sin((t - 8.6) * 5) * 0.04})`;
+      for (const c of cf) {
+        const tt = t - 2.2 - c.s * 0.25;
+        if (tt < 0) { c.d.style.opacity = 0; continue; }
+        c.d.style.opacity = 0.9;
+        c.d.style.transform = `translate(${c.x + Math.sin(tt * 2 + c.ph) * c.w * 0.3}px,${(-60 + tt * c.v) % 2000}px) rotate(${c.r + tt * 240}deg)`;
+      }
+    };
+    let start = 0, raf = 0;
+    const loop = (now) => { if (!start) start = now; render((now - start) / 1000); raf = requestAnimationFrame(loop); };
+    const play = () => { cancelAnimationFrame(raf); start = 0; raf = requestAnimationFrame(loop); };
+    play();
+    const close = () => {
+      try { localStorage.setItem(key, '1'); localStorage.setItem('cdFlyer:' + new Date(Date.now() + 19800000).toISOString().slice(0, 10), '1'); } catch (e) { /* ignore */ }
+      cancelAnimationFrame(raf); window.removeEventListener('resize', fit); el.remove();
+    };
+    el.querySelector('.rp').onclick = play;
+    el.querySelector('.ok').onclick = close;
+    return true;
+  }
+  async function loadAnnouncement() {
+    if (!GBSession.tokenFor(scope)) return false;
+    try { const d = await call('/announcement'); return showAnnouncement(d.announcement); } catch (e) { return false; }
+  }
+  window.CDAnnounce = showAnnouncement;
+
   if (!/login|forgot-password|signup/.test(location.pathname)) {
-    window.addEventListener('load', () => setTimeout(() => {
+    window.addEventListener('load', () => setTimeout(async () => {
+      await loadAnnouncement();
       loadPopup();
       setupReportTab();
-      setInterval(() => { lastStats = null; loadPopup(); }, 15 * 60000);
+      setInterval(() => { lastStats = null; loadAnnouncement(); loadPopup(); }, 15 * 60000);
     }, 800));
   }
 })();

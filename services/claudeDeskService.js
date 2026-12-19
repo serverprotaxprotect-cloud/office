@@ -36,6 +36,21 @@ const POINTS_STATEMENTS = [
   `ALTER TABLE claude_task_points ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'manual'`,
 ];
 
+// Announcements Claude schedules for everyone (e.g. Employee of the Week at Saturday 3 PM).
+const ANNOUNCE_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS claude_announcements (
+    id BIGSERIAL PRIMARY KEY,
+    organization_id INTEGER NOT NULL DEFAULT current_organization_id(),
+    kind VARCHAR(30) NOT NULL DEFAULT 'eotw',
+    title VARCHAR(200) NOT NULL,
+    payload JSONB,
+    show_from TIMESTAMPTZ NOT NULL,
+    show_until TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  ...tenantPolicy('claude_announcements', 'claude_announcements_tenant'),
+];
+
 const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS claude_checkins (
     id BIGSERIAL PRIMARY KEY,
@@ -109,6 +124,9 @@ function ensureTables() {
       await db.runWithTenant({ bypassTenant: true }, () => db.query(`ALTER TABLE claude_checkins ADD COLUMN IF NOT EXISTS payload JSONB`));
       // Additive: points the owner / manager set by hand for a task (effort-based contest points).
       for (const sql of POINTS_STATEMENTS) {
+        await db.runWithTenant({ bypassTenant: true }, () => db.query(sql));
+      }
+      for (const sql of ANNOUNCE_STATEMENTS) {
         await db.runWithTenant({ bypassTenant: true }, () => db.query(sql));
       }
     })().catch((err) => {
