@@ -2395,7 +2395,7 @@
 <script src="/assets/auth-session.js"></script>
 <script src="/assets/claude-desk.js?v=20261222-2"></script>
 <script src="/assets/work-flow.js?v=20261216-3"></script>
-<script src="/assets/task-actions.js?v=20261216-3"></script>
+<script src="/assets/task-actions.js?v=20261222-3"></script>
 <script src="/assets/payment-request.js"></script>
 <script>
 // ── Auth & RBAC ───────────────────────────────────────────────
@@ -3968,6 +3968,7 @@ async function viewTask(taskId) {
         ${t.next_followup_date ? `<div class="detail-item"><label>Next Followup</label><div class="val">${fmtDate(t.next_followup_date)}</div></div>` : ''}
       </div>
     </div>
+    <div id="tcBox"></div>
     <div id="wfJobBox"></div>
     <div style="font-size:13px;font-weight:700;color:#1e293b;margin-bottom:8px">History (${h.length})</div>
     ${h.length ? h.map(l => `
@@ -3983,6 +3984,7 @@ async function viewTask(taskId) {
   document.getElementById('taskDetailModal')._task = data.task;
   openModal('taskDetailModal');
   if (window.WF) WF.renderJob(data);
+  if (window.TA && TA.cancelDetail) TA.cancelDetail(data);
   if (window.CDPoints) CDPoints(document.getElementById('tdPoints'), taskId);
 }
 
