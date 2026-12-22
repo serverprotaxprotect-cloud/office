@@ -395,9 +395,10 @@
       <div style="margin-top:4px">Updates ${st.me.updates} &middot; Completed ${st.me.completed} &middot; On-time days ${st.me.on_time_days}</div>
       <div style="margin-top:8px">${(st.badges || []).map((b) => `<span class="b" title="${esc(b.why)}">${b.icon} ${esc(b.name)}</span>`).join('') || '<span style="color:#64748b">No badges yet. Update daily and come on time to earn them 😎</span>'}</div>
       ${levelHtml(st.level)}
-      ${st.my_month ? `<div style="margin-top:6px">📅 This month: <b>${st.my_month.points} pts</b> (#${st.my_month.rank})</div>` : ''}
+      ${st.my_month ? `<div style="margin-top:6px">📅 This month: <b>${st.my_month.points} pts</b>${st.my_month.rank ? ` (#${st.my_month.rank})` : ''}</div>` : ''}
       <div style="margin-top:10px;font-weight:700">🏆 Employee of the Week race</div>
-      <ol>${(st.top || []).map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>
+      <ol>${(st.top || []).slice(0, 3).map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>
+      ${st.names_hidden ? '<div style="color:#64748b;font-size:11px">Names stay secret until the winner is announced on Saturday at 3 PM 🤫</div>' : ''}
       ${st.last_week_star ? `<div style="margin-top:6px">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> (${st.last_week_star.points} pts)</div>` : ''}
       ${TIPS_HTML}`;
   }
@@ -439,6 +440,7 @@
       <div class="sub">${viewer ? "Here is who is leading the race this week 👀" : 'Who will take the crown this week? It could be you! ✨'}</div>
       ${st.last_week_star ? `<div class="last">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> with ${st.last_week_star.points} points</div>` : ''}
       <div class="race">${top.length ? top.map((t, i) => `<div class="r"><span>${medals[i]}</span><span class="n">${esc(t.name)}</span><span class="bar"><i data-w="${Math.round(100 * t.points / max)}"></i></span><b>${t.points}</b></div>`).join('') : '<div style="text-align:center">The race has just begun. Be the first on the board! 🚀</div>'}</div>
+      ${st.names_hidden ? '<div style="font-size:12px;opacity:.9;margin-top:6px">Names stay secret until Saturday 3 PM 🤫</div>' : ''}
       ${st.me ? `<div class="me">You: ${st.me.rank ? '#' + st.me.rank + ' &middot; ' : ''}${st.me.points} points 🔥 ${st.update_streak || 0}-day streak</div>` : ''}
       ${st.level ? `<div style="text-align:left;background:rgba(255,255,255,.12);border-radius:12px;padding:6px 12px;margin-top:8px;font-size:13px">${levelHtml(st.level, true)}</div>` : ''}
       ${viewer ? '<div class="me">Full leaderboard: Claude Report tab 📊</div>' : ''}
