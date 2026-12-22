@@ -229,6 +229,26 @@ router.post('/mark', authMiddleware, async (req, res) => {
       });
     }
 
+    // Claude Desk (Gupta, 22 Dec): a message left unanswered from an earlier day must be
+    // answered before marking IN; every open message (except a thank-you) before marking OUT.
+    if (req.user.user_type === 'employee' && !req.user.is_claude) {
+      const deskOpen = await db.query(
+        `SELECT COUNT(*)::int AS n FROM claude_checkins
+          WHERE organization_id=$1 AND emp_id=$2 AND status='open' AND kind <> 'praise'
+            AND ($3::text = 'OUT' OR checkin_date < $4::date)`,
+        [req.user.organization_id, emp_id, upperAction, today]
+      ).catch(() => ({ rows: [{ n: 0 }] }));
+      if (deskOpen.rows[0].n > 0) {
+        return res.status(403).json({
+          success: false,
+          code: 'CLAUDE_DESK_REQUIRED',
+          message: upperAction === 'IN'
+            ? "Please answer Claude's pending message from an earlier day before marking IN."
+            : "Please answer Claude's pending message before marking OUT.",
+        });
+      }
+    }
+
     // ── One IN + One OUT per day rule ────────────────────────
     const hasIN  = existing.rows.some(p => p.action === 'IN');
     const hasOUT = existing.rows.some(p => p.action === 'OUT');

@@ -44,6 +44,8 @@
     .cd-btn:disabled{opacity:.6;cursor:default}
     .cd-foot{padding:12px 22px 18px;font-size:11px;color:#64748b}
     body.cd-blocked{overflow:hidden}
+    #cdOverlay .cd-later{display:block;margin:10px auto 0;background:none;border:1px solid #cbd5e1;border-radius:20px;padding:7px 16px;color:#475569;font-size:13px;cursor:pointer;font-family:inherit}
+    #cdOverlay .cd-later:hover{background:#f1f5f9}
     .cdr-grid{display:grid;gap:16px}
     .cdr-card{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.06);padding:14px 16px}
     .cdr-card h3{margin:0 0 10px;font-size:14px;color:#1e293b}
@@ -183,7 +185,7 @@
       <textarea class="cd-wnote" maxlength="2000" placeholder="${tasks.length || bulk.length ? 'Aur kuch? Aaj ka kaam apne shabdon mein (optional)' : 'Aaj aapne kya-kya kaam kiya, yahan likhiye...'}"></textarea>`;
   }
 
-  function renderPopup(list, stats) {
+  function renderPopup(list, stats, opts = {}) {
     current = list;
     if (!overlay) {
       overlay = document.createElement('div');
@@ -243,6 +245,8 @@
         </div>`;
       }).join('')}
       <div class="cd-foot">Aapka jawab Claude padhega aur manager ki report mein jayega. Sach likho, Claude samajhdar hai 😉</div>
+      ${opts.snooze ? '<button type="button" class="cd-later" data-cd-later="1">⏸ Not now (remind me in 30 minutes)</button>' : ''}
+      ${opts.closable ? '<button type="button" class="cd-later" data-cd-close="1">Close</button>' : ''}
     </div>`;
     overlay.classList.add('open');
     document.body.classList.add('cd-blocked');
@@ -391,9 +395,10 @@
       <div style="margin-top:4px">Updates ${st.me.updates} &middot; Completed ${st.me.completed} &middot; On-time days ${st.me.on_time_days}</div>
       <div style="margin-top:8px">${(st.badges || []).map((b) => `<span class="b" title="${esc(b.why)}">${b.icon} ${esc(b.name)}</span>`).join('') || '<span style="color:#64748b">No badges yet. Update daily and come on time to earn them 😎</span>'}</div>
       ${levelHtml(st.level)}
-      ${st.my_month ? `<div style="margin-top:6px">📅 This month: <b>${st.my_month.points} pts</b> (#${st.my_month.rank})</div>` : ''}
+      ${st.my_month ? `<div style="margin-top:6px">📅 This month: <b>${st.my_month.points} pts</b>${st.my_month.rank ? ` (#${st.my_month.rank})` : ''}</div>` : ''}
       <div style="margin-top:10px;font-weight:700">🏆 Employee of the Week race</div>
-      <ol>${(st.top || []).map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>
+      <ol>${(st.top || []).slice(0, 3).map((t) => `<li>${esc(t.name)} &middot; ${t.points} pts</li>`).join('')}</ol>
+      ${st.names_hidden ? '<div style="color:#64748b;font-size:11px">Names stay secret until the winner is announced on Saturday at 3 PM 🤫</div>' : ''}
       ${st.last_week_star ? `<div style="margin-top:6px">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> (${st.last_week_star.points} pts)</div>` : ''}
       ${TIPS_HTML}`;
   }
@@ -435,6 +440,7 @@
       <div class="sub">${viewer ? "Here is who is leading the race this week 👀" : 'Who will take the crown this week? It could be you! ✨'}</div>
       ${st.last_week_star ? `<div class="last">👑 Last week's star: <b>${esc(st.last_week_star.name)}</b> with ${st.last_week_star.points} points</div>` : ''}
       <div class="race">${top.length ? top.map((t, i) => `<div class="r"><span>${medals[i]}</span><span class="n">${esc(t.name)}</span><span class="bar"><i data-w="${Math.round(100 * t.points / max)}"></i></span><b>${t.points}</b></div>`).join('') : '<div style="text-align:center">The race has just begun. Be the first on the board! 🚀</div>'}</div>
+      ${st.names_hidden ? '<div style="font-size:12px;opacity:.9;margin-top:6px">Names stay secret until Saturday 3 PM 🤫</div>' : ''}
       ${st.me ? `<div class="me">You: ${st.me.rank ? '#' + st.me.rank + ' &middot; ' : ''}${st.me.points} points 🔥 ${st.update_streak || 0}-day streak</div>` : ''}
       ${st.level ? `<div style="text-align:left;background:rgba(255,255,255,.12);border-radius:12px;padding:6px 12px;margin-top:8px;font-size:13px">${levelHtml(st.level, true)}</div>` : ''}
       ${viewer ? '<div class="me">Full leaderboard: Claude Report tab 📊</div>' : ''}
@@ -458,18 +464,76 @@
     confetti();
   }
 
-  async function loadPopup() {
+  // Popup rules (Gupta, 22 Dec 2026):
+  // - Before today's IN: only a message left unanswered from an earlier day shows (it must be
+  //   answered before marking IN). Today's messages wait until the employee has marked IN.
+  // - After IN: today's messages show; "Not now" hides them once for 30 minutes. After that they
+  //   must be answered to use the site (and before marking OUT; the server checks that too).
+  // - A thank-you (praise) never blocks: if only praise is open, the popup can be closed.
+  const SNOOZE_MS = 30 * 60000;
+  const snoozeKey = (id) => 'cdSnooze:' + id;
+  const snoozedUntil = (id) => { try { return Number(localStorage.getItem(snoozeKey(id))) || 0; } catch (e) { return 0; } };
+  const closedKey = (id) => 'cdPraiseClosed:' + id;
+  let snoozeTimer = null;
+  let lastPopup = null;
+
+  async function loadPopup(force) {
     const user = GBSession.userFor(scope) || {};
     if (user.user_type !== 'employee' || !GBSession.tokenFor(scope)) return;
     try {
       const [data, stats] = await Promise.all([call('/my'), lastStats ? Promise.resolve(lastStats) : loadStats()]);
-      renderPopup(data.checkins || [], stats);
+      const all = data.checkins || [];
+      const today = data.today || new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+      const old = all.filter((c) => c.kind !== 'praise' && c.checkin_date && c.checkin_date < today);
+      let list;
+      let opts = {};
+      if (!data.punched_in && data.punched_in !== undefined) {
+        list = old; // earlier days' answers are due before marking IN
+      } else {
+        const now = Date.now();
+        const work = all.filter((c) => c.kind !== 'praise');
+        const praise = all.filter((c) => {
+          if (c.kind !== 'praise') return false;
+          try { return !sessionStorage.getItem(closedKey(c.id)); } catch (e) { return true; }
+        });
+        const fresh = work.filter((c) => !old.includes(c));
+        const hidden = fresh.filter((c) => snoozedUntil(c.id) > now);
+        const canSnooze = !force && !old.length && fresh.length && fresh.every((c) => !snoozedUntil(c.id));
+        if (hidden.length && !old.length && !force) {
+          // Snoozed: come back when the 30 minutes are up.
+          const until = Math.max(...hidden.map((c) => snoozedUntil(c.id)));
+          clearTimeout(snoozeTimer);
+          snoozeTimer = setTimeout(() => loadPopup(), Math.max(1000, until - now + 500));
+          list = praise;
+          opts = { closable: true };
+        } else {
+          list = work.concat(praise);
+          opts = { snooze: canSnooze, closable: !work.length };
+        }
+      }
+      lastPopup = list;
+      renderPopup(list, stats, opts);
       const ov = document.getElementById('cdOverlay');
       if (!ov || !ov.classList.contains('open')) showFlyer(stats);
     } catch (e) {
       console.warn('[Claude Desk]', e.message);
     }
   }
+  window.CDLoadPopup = loadPopup;
+
+  document.addEventListener('click', (e) => {
+    const later = e.target.closest && e.target.closest('[data-cd-later]');
+    const close = e.target.closest && e.target.closest('[data-cd-close]');
+    if (!later && !close) return;
+    const until = Date.now() + SNOOZE_MS;
+    (lastPopup || []).forEach((c) => {
+      try {
+        if (c.kind === 'praise') sessionStorage.setItem(closedKey(c.id), '1');
+        else if (later && !snoozedUntil(c.id)) localStorage.setItem(snoozeKey(c.id), String(until));
+      } catch (err) { /* ignore */ }
+    });
+    loadPopup();
+  });
 
   // ── 2. Claude Report tab (office.html only) ─────────────────
   const reportState = { days: 7 };

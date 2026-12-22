@@ -32,14 +32,26 @@ async function viewerOnly(req, res, next) {
 router.get('/my', authMiddleware, ready, async (req, res) => {
   try {
     if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, checkins: [] });
-    const r = await db.query(
-      `SELECT id, to_char(checkin_date,'YYYY-MM-DD') AS checkin_date, kind, title, message, payload, created_at
-         FROM claude_checkins
-        WHERE organization_id=$1 AND emp_id=$2 AND status='open'
-        ORDER BY created_at ASC LIMIT 10`,
-      [req.user.organization_id, req.user.emp_id]
-    );
-    res.json({ success: true, checkins: r.rows });
+    const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    const [r, p] = await Promise.all([
+      db.query(
+        `SELECT id, to_char(checkin_date,'YYYY-MM-DD') AS checkin_date, kind, title, message, payload, created_at
+           FROM claude_checkins
+          WHERE organization_id=$1 AND emp_id=$2 AND status='open'
+          ORDER BY created_at ASC LIMIT 10`,
+        [req.user.organization_id, req.user.emp_id]
+      ),
+      // Popups wait until the employee has marked IN today (Gupta, 22 Dec).
+      db.query(`SELECT action FROM attendance_log WHERE emp_id=$1 AND date::date=$2`, [req.user.emp_id, today])
+        .catch(() => ({ rows: [] })),
+    ]);
+    res.json({
+      success: true,
+      today,
+      punched_in: p.rows.some((x) => x.action === 'IN'),
+      punched_out: p.rows.some((x) => x.action === 'OUT'),
+      checkins: r.rows,
+    });
   } catch (err) {
     console.error('claude desk my:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -229,11 +241,13 @@ router.get('/my/stats', authMiddleware, ready, async (req, res) => {
     if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, top, last_week_star, month_top });
     const me = board.find((r) => r.emp_id === req.user.emp_id) || null;
     const st = await streaks(req.user.emp_id);
-    const rank = me ? board.findIndex((r) => r.emp_id === me.emp_id) + 1 : null;
     const myTotal = (total.find((r) => r.emp_id === req.user.emp_id) || {}).points || 0;
     const mi = month.findIndex((r) => r.emp_id === req.user.emp_id);
-    const my_month = mi >= 0 ? { points: month[mi].points, rank: mi + 1 } : null;
-    res.json({ success: true, me: me && { ...me, rank }, ...st, badges: badges(me, st), top, last_week_star, month_top, my_month, level: me ? levelFor(myTotal) : null });
+    const my_month = mi >= 0 ? { points: month[mi].points } : null;
+    // Employees see the race without names or their own rank (Gupta, 22 Dec): the winner is
+    // revealed only in the Saturday 3 PM announcement. Owner / manager still see the names.
+    const hide = (rows) => rows.map((r) => ({ name: '???', points: r.points }));
+    res.json({ success: true, me, ...st, badges: badges(me, st), top: hide(top), last_week_star, month_top: hide(month_top), my_month, level: me ? levelFor(myTotal) : null, names_hidden: true });
   } catch (err) {
     console.error('claude desk stats:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
