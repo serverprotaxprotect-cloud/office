@@ -201,10 +201,11 @@
     const user = GBSession.userFor(scope) || {};
     const name = String(user.formal_name || user.name || '').replace(/^(Mr|Mrs|Miss|Ms)\.?\s+/i, '');
     const streak = stats && stats.update_streak ? `<div class="cd-streak">🔥 ${stats.update_streak} din streak</div>` : '';
+    const formal = list.every((c) => c.kind === 'question');
     overlay.innerHTML = `<div class="cd-box" role="dialog" aria-modal="true">
       <div class="cd-head"><div class="cd-av">🤖</div><div>
-        <h2>${greet()} ${esc(name)} ji!</h2>
-        <p>Claude ka chhota sa message. Ek tap mein jawab do, phir kaam pe lag jao 🚀</p>
+        ${formal ? `<h2>Dear ${esc(name)},</h2><p>A quick question from Claude Desk. One tap is enough.</p>`
+          : `<h2>${greet()} ${esc(name)} ji!</h2><p>Claude ka chhota sa message. Ek tap mein jawab do, phir kaam pe lag jao 🚀</p>`}
       </div>${streak}</div>
       ${list.map((c) => {
         const pl = parsePayload(c);
@@ -239,12 +240,12 @@
           <h3>${esc(c.title)}</h3>
           <div class="cd-msg">${esc(c.message)}</div>
           <div class="cd-chips">${chips.map((x) => `<button type="button" class="cd-chip">${esc(x)}</button>`).join('')}</div>
-          <textarea maxlength="3000" placeholder="Upar se ek chuno, ya apne shabdon mein likho..."></textarea>
+          <textarea maxlength="3000" placeholder="${kind === 'question' ? 'Choose an option above, or add a note (optional)...' : 'Upar se ek chuno, ya apne shabdon mein likho...'}"></textarea>
           <div class="cd-err"></div>
-          <button class="cd-btn" type="button" data-cd-save="${esc(c.id)}">Bhej do ✈️</button>
+          <button class="cd-btn" type="button" data-cd-save="${esc(c.id)}">${kind === 'question' ? 'Submit answer' : 'Bhej do ✈️'}</button>
         </div>`;
       }).join('')}
-      <div class="cd-foot">Aapka jawab Claude padhega aur manager ki report mein jayega. Sach likho, Claude samajhdar hai 😉</div>
+      <div class="cd-foot">${formal ? 'Your answer is recorded in the Claude Report.' : 'Aapka jawab Claude padhega aur manager ki report mein jayega. Sach likho, Claude samajhdar hai 😉'}</div>
       ${opts.snooze ? '<button type="button" class="cd-later" data-cd-later="1">⏸ Not now (remind me in 30 minutes)</button>' : ''}
       ${opts.closable ? '<button type="button" class="cd-later" data-cd-close="1">Close</button>' : ''}
     </div>`;
@@ -479,10 +480,18 @@
 
   async function loadPopup(force) {
     const user = GBSession.userFor(scope) || {};
-    if (user.user_type !== 'employee' || !GBSession.tokenFor(scope)) return;
+    if (!['employee', 'admin'].includes(user.user_type) || !GBSession.tokenFor(scope)) return;
     try {
-      const [data, stats] = await Promise.all([call('/my'), lastStats ? Promise.resolve(lastStats) : loadStats()]);
+      const admin = user.user_type === 'admin';
+      const [data, stats] = await Promise.all([call('/my'), admin ? Promise.resolve(null) : (lastStats ? Promise.resolve(lastStats) : loadStats())]);
       const all = data.checkins || [];
+      // A question (e.g. to the owner) shows at once, is not snoozed and must be answered.
+      const questions = all.filter((c) => c.kind === 'question');
+      if (admin || questions.length) {
+        lastPopup = questions.length ? questions : all;
+        renderPopup(lastPopup, stats, {});
+        return;
+      }
       const today = data.today || new Date(Date.now() + 19800000).toISOString().slice(0, 10);
       const old = all.filter((c) => c.kind !== 'praise' && c.checkin_date && c.checkin_date < today);
       let list;

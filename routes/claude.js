@@ -210,7 +210,11 @@ router.post('/desk/checkins', deskReady, async (req, res) => {
       if (payload.length > 60000) return res.status(400).json({ success: false, message: 'payload too large' });
     }
     if (!empId || !title || !message) return res.status(400).json({ success: false, message: 'emp_id, title and message required' });
-    const emp = await db.query(`SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist WHERE emp_id=$1`, [empId]);
+    let emp = await db.query(`SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist WHERE emp_id=$1`, [empId]);
+    // A question for the owner / an admin login: emp_id is the admin username (e.g. CSAK2017).
+    if (!emp.rows.length && kind === 'question') {
+      emp = await db.query(`SELECT username AS emp_id, name FROM admins WHERE username=$1 AND status='Active'`, [empId]);
+    }
     if (!emp.rows.length) return res.status(404).json({ success: false, message: 'Employee not found' });
     const org = req.user.organization_id;
     const existing = await db.query(

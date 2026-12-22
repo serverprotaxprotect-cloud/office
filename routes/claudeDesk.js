@@ -31,8 +31,18 @@ async function viewerOnly(req, res, next) {
 // ── GET /api/claude-desk/my ── open check-ins for the logged-in employee (for the popup)
 router.get('/my', authMiddleware, ready, async (req, res) => {
   try {
-    if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, checkins: [] });
+    if (req.user.is_claude || !['employee', 'admin'].includes(req.user.user_type)) return res.json({ success: true, checkins: [] });
     const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    // Owner / admin logins (emp_id = admin username) only get questions sent to them; no attendance.
+    if (req.user.user_type === 'admin') {
+      const q = await db.query(
+        `SELECT id, to_char(checkin_date,'YYYY-MM-DD') AS checkin_date, kind, title, message, payload, created_at
+           FROM claude_checkins WHERE organization_id=$1 AND emp_id=$2 AND status='open'
+          ORDER BY created_at ASC LIMIT 10`,
+        [req.user.organization_id, req.user.emp_id]
+      );
+      return res.json({ success: true, today, punched_in: true, punched_out: false, checkins: q.rows });
+    }
     const [r, p] = await Promise.all([
       db.query(
         `SELECT id, to_char(checkin_date,'YYYY-MM-DD') AS checkin_date, kind, title, message, payload, created_at

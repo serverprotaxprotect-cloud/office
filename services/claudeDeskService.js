@@ -137,7 +137,7 @@ function ensureTables() {
   return ready;
 }
 
-const KINDS = ['late_arrival', 'absent', 'task_update', 'no_task', 'remark', 'overdue', 'praise', 'wrap', 'points', 'other'];
+const KINDS = ['late_arrival', 'absent', 'task_update', 'no_task', 'remark', 'overdue', 'praise', 'wrap', 'points', 'question', 'other'];
 const VERDICTS = ['pending', 'genuine', 'not_genuine', 'follow_up'];
 const STATUSES = ['open', 'answered', 'reviewed', 'closed'];
 
