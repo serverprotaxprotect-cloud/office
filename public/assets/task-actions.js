@@ -47,6 +47,15 @@
     .ta-box label{display:block;font-size:11.5px;font-weight:700;color:#64748b;margin:10px 0 3px}
     .ta-box select,.ta-box input,.ta-box textarea{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:7px;padding:8px 10px;font:inherit;font-size:13px}
     .ta-bulk{position:sticky;bottom:10px;z-index:50;display:none;align-items:center;gap:8px;flex-wrap:wrap;background:#1e293b;color:#fff;border-radius:10px;padding:10px 14px;margin-top:10px;box-shadow:0 6px 20px rgba(0,0,0,.2);font-size:13px}
+    .ta-wait{display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+    .tc-tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+    .tc-tabs button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 14px;font-weight:700;font-size:13px;cursor:pointer}
+    .tc-tabs button.on{background:#1e293b;color:#fff;border-color:#1e293b}
+    .tc-tbl{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border-radius:10px;overflow:hidden}
+    .tc-tbl th{background:#f1f5f9;text-align:left;padding:9px 10px;font-size:12px;color:#475569}
+    .tc-tbl td{padding:9px 10px;border-top:1px solid #e2e8f0;vertical-align:top}
+    .tc-tbl .rs{color:#334155;max-width:340px}
+    .tc-cnt{background:#ef4444;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;margin-left:6px;font-weight:800}
     .ta-bulk button{border:0;border-radius:7px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:12.5px}
   `;
   document.head.appendChild(style);
@@ -67,6 +76,7 @@
     else if (openStages(t)) main = `<button class="ta-main ta-stage" title="The job completes when all stages are done" onclick="event.stopPropagation();viewTask('${id}')">&#129513; Stages ${t.job_done || 0}/${t.job_total}</button>`;
     else if (t.is_overdue) main = `<button class="ta-main ta-late" onclick="event.stopPropagation();TA.quick('${id}')">&#9888; Today's update</button>`;
     else main = `<button class="ta-main ta-done" onclick="event.stopPropagation();markTaskComplete('${id}', this)">&#10003; Done</button>`;
+    if (t.cancel_pending && !closed(t)) main = `<span class="ta-wait" title="Cancellation requested. The task stays here until the owner, manager or HR decides.">&#9203; Waiting for manager approval</span>`;
     return `<div style="display:flex;align-items:center;white-space:nowrap">${main}<button class="ta-more" title="More options" onclick="event.stopPropagation();TA.menu(this,'${id}')">&#8943;</button></div>`;
   }
 
@@ -97,6 +107,7 @@
     ];
     if (!closed(t) && !openStages(t)) items.push(['&#10003; Mark as Complete', () => window.markTaskComplete(id)]);
     if (!closed(t)) items.push(['&#128100; Reassign with remark', () => reassignOne(id)]);
+    if (!closed(t) && !t.cancel_pending) items.push([cancelAccess.approver ? '&#10006; Cancel task (with reason)' : '&#10006; Request cancellation', () => requestCancel(id)]);
     items.push(['&#9881; Full update (reassign, fees...)', () => window.quickUpdate(id, t.status, t.priority, t.due_date || '')]);
     items.push(['&#128172; Chat', () => window.openChatForTask(id, t.client_id || '', t.legal_name || t.business_name || '', t.work_name || 'Task')]);
     menuEl = document.createElement('div');
@@ -376,13 +387,167 @@
     }
   }
 
+  // ── 5. Cancel with approval ──────────────────────────────
+  // Employees cannot cancel a task themselves: they ask, with a reason. The task stays in their list
+  // as "Waiting for manager approval" until the owner, manager or HR approves (task Cancelled) or rejects.
+  const CANCEL_REASONS = ['Duplicate task (same work already in another task)', 'Created by mistake', 'Client cancelled the work', 'Work not required / not applicable', 'Should be assigned to someone else'];
+  const cancelAccess = { approver: false, pending: 0, loaded: false };
+
+  function requestCancel(id) {
+    const t = findTask(id);
+    const approver = cancelAccess.approver;
+    modal(`${approver ? 'Cancel task' : 'Request cancellation'} <small style="font-size:12px;color:#64748b">${esc(id)} &middot; ${esc(t.work_name || '')}</small>`, `
+      <div class="alert-info" style="margin-bottom:6px">${approver
+        ? 'The task will be cancelled now and kept in "Cancelled Tasks" with your reason.'
+        : 'Your request goes to the owner, manager or HR. The task stays in your list as "Waiting for manager approval" until they decide.'}</div>
+      <label>Reason for cancelling *</label>
+      <textarea class="ta-cr" rows="3" placeholder="e.g. Same work already done in task TSKGB001-..."></textarea>
+      ${chips(CANCEL_REASONS, '.ta-cr')}`, approver ? 'Cancel task' : 'Send request', async (w) => {
+      const reason = w.querySelector('.ta-cr').value.trim();
+      if (reason.length < 5) throw new Error('Please write the reason for cancelling');
+      const d = await callApi(`/tasks/${encodeURIComponent(id)}/cancel-request`, { method: 'POST', body: JSON.stringify({ reason }) });
+      if (!d.success) throw new Error(d.message || 'Request failed');
+      if (d.status === 'pending') waitingNotice(t);
+      else toast(d.message || 'Task cancelled', 'success');
+      refresh();
+      loadCancelAccess(true);
+    });
+  }
+
+  function waitingNotice(t) {
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-backdrop';
+    wrap.innerHTML = `<div class="modal" style="max-width:420px;text-align:center">
+      <div style="font-size:40px">&#9203;</div>
+      <div class="modal-title" style="justify-content:center">Waiting for manager approval</div>
+      <div style="font-size:13.5px;color:#334155;line-height:1.5">Your request to cancel <b>${esc(t.work_name || t.task_id)}</b> has been sent to the owner, manager and HR.<br>The task stays in your list until they decide. You will get a notification.</div>
+      <div class="modal-actions" style="justify-content:center"><button class="btn btn-primary">OK</button></div></div>`;
+    wrap.querySelector('button').onclick = () => wrap.remove();
+    document.body.appendChild(wrap);
+  }
+
+  async function loadCancelAccess(force) {
+    if (cancelAccess.loaded && !force) return cancelAccess;
+    try {
+      const d = await callApi('/tasks/cancel-requests?status=pending', { cache: false });
+      if (d && d.success) {
+        cancelAccess.approver = !!d.can_approve;
+        cancelAccess.pending = (d.counts && d.counts.pending) || 0;
+        cancelAccess.loaded = true;
+        setupCancelTab();
+      }
+    } catch (e) { /* try again on the next list load */ }
+    return cancelAccess;
+  }
+
+  const fmt = (v) => (v ? new Date(v).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '--');
+  const tcState = { tab: 'pending' };
+
+  function setupCancelTab() {
+    if (!cancelAccess.approver) return;
+    let sb = document.getElementById('sb-cancelled');
+    if (!sb) {
+      const anchor = document.getElementById('sb-completed');
+      const dash = document.getElementById('panel-dashboard');
+      if (!anchor || !dash) return;
+      sb = document.createElement('div');
+      sb.className = 'sb-item';
+      sb.id = 'sb-cancelled';
+      sb.onclick = () => window.showPanel('cancelled');
+      anchor.insertAdjacentElement('afterend', sb);
+      const panel = document.createElement('div');
+      panel.className = 'panel';
+      panel.id = 'panel-cancelled';
+      panel.innerHTML = `<div class="page-title"><span>Cancelled Tasks <small style="font-size:12px;color:#64748b;font-weight:600">Employees cannot cancel a task on their own. Approve or reject their requests here.</small></span>
+        <button class="btn-sm btn-view" id="tcRefresh">Refresh</button></div>
+        <div class="tc-tabs"><button data-tab="pending">Waiting for approval</button><button data-tab="approved">Cancelled</button><button data-tab="rejected">Rejected requests</button></div>
+        <div style="overflow:auto"><table class="tc-tbl"><thead id="tcHead"></thead><tbody id="tcBody"></tbody></table></div>`;
+      dash.parentElement.appendChild(panel);
+      panel.querySelector('#tcRefresh').onclick = loadCancelPanel;
+      panel.querySelectorAll('.tc-tabs button').forEach((b) => { b.onclick = () => { tcState.tab = b.dataset.tab; loadCancelPanel(); }; });
+      const original = window.showPanel;
+      if (typeof original === 'function') {
+        window.showPanel = function (name) {
+          original.apply(this, arguments);
+          if (name === 'cancelled') loadCancelPanel();
+        };
+      }
+    }
+    sb.innerHTML = `<span class="ic">&#10006;</span>Cancelled Tasks${cancelAccess.pending ? `<span class="tc-cnt">${cancelAccess.pending}</span>` : ''}`;
+  }
+
+  async function loadCancelPanel() {
+    const body = document.getElementById('tcBody');
+    const head = document.getElementById('tcHead');
+    if (!body) return;
+    document.querySelectorAll('#panel-cancelled .tc-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tcState.tab));
+    const pending = tcState.tab === 'pending';
+    head.innerHTML = `<tr><th>Task</th><th>Client / work</th><th>Assigned to</th><th>Requested by</th><th>Reason</th>${pending ? '<th>Action</th>' : '<th>Decided by</th><th>Remark</th>'}</tr>`;
+    body.innerHTML = '<tr><td colspan="7">Loading...</td></tr>';
+    const d = await callApi(`/tasks/cancel-requests?status=${tcState.tab}`, { cache: false });
+    if (!d.success) { body.innerHTML = `<tr><td colspan="7">${esc(d.message || 'Could not load')}</td></tr>`; return; }
+    if (pending) { cancelAccess.pending = (d.requests || []).length; setupCancelTab(); }
+    if (!(d.requests || []).length) {
+      body.innerHTML = `<tr><td colspan="7" class="empty-msg">${pending ? 'No requests waiting for approval.' : 'Nothing here yet.'}</td></tr>`;
+      return;
+    }
+    body.innerHTML = d.requests.map((r) => `<tr>
+      <td><a href="#" onclick="event.preventDefault();viewTask('${jsq(r.task_id)}')">${esc(r.task_id)}</a><div style="font-size:11.5px;color:#64748b">Due ${esc(r.due_date ? String(r.due_date).slice(0, 10) : '--')}</div></td>
+      <td>${esc(r.legal_name || r.business_name || r.client_id || '--')}<div style="font-size:12px;color:#475569">${esc(r.work_name || '')}</div></td>
+      <td>${esc(r.assigned_to_name || '--')}</td>
+      <td>${esc(r.requested_by_name || r.requested_by_id)}<div style="font-size:11.5px;color:#64748b">${fmt(r.created_at)}</div></td>
+      <td class="rs">${esc(r.reason)}</td>
+      ${pending
+        ? `<td style="white-space:nowrap"><button class="ta-main ta-done" onclick="TA.decideCancel(${Number(r.id)},'approve')">&#10003; Approve</button> <button class="ta-main ta-late" onclick="TA.decideCancel(${Number(r.id)},'reject')">&#10007; Reject</button></td>`
+        : `<td>${esc(r.decided_by_name || '--')}<div style="font-size:11.5px;color:#64748b">${fmt(r.decided_at)}</div></td><td class="rs">${esc(r.decision_remark || '')}</td>`}
+    </tr>`).join('');
+  }
+
+  function decideCancel(rid, action) {
+    const approve = action === 'approve';
+    modal(approve ? 'Approve cancellation' : 'Reject cancellation request', `
+      <div class="alert-info" style="margin-bottom:6px">${approve
+        ? 'The task (and its open stages, if it is a job) will be marked Cancelled and leave the employee&#39;s list. It stays under "Cancelled" with the reason.'
+        : 'The task stays with the employee, who will be told to continue it.'}</div>
+      <label>${approve ? 'Remark (optional)' : 'Why is it rejected? *'}</label>
+      <textarea class="ta-dr" rows="3"></textarea>
+      ${chips(approve ? ['Verified, duplicate', 'Verified, not required'] : ['The work is still required', 'Not a duplicate, please complete it'], '.ta-dr')}`,
+    approve ? 'Approve' : 'Reject', async (w) => {
+      const remark = w.querySelector('.ta-dr').value.trim();
+      if (!approve && remark.length < 3) throw new Error('Please write why the request is rejected');
+      const d = await callApi(`/tasks/cancel-requests/${rid}`, { method: 'PUT', body: JSON.stringify({ action, remark }) });
+      if (!d.success) throw new Error(d.message || 'Failed');
+      toast(approve ? `Task cancelled${d.stages_cancelled ? ` with ${d.stages_cancelled} open stage(s)` : ''}` : 'Request rejected', 'success');
+      loadCancelPanel();
+      refresh();
+    });
+  }
+
+  // Task view: show the cancellation request, if any.
+  function cancelDetail(data) {
+    const box = document.getElementById('tcBox');
+    if (!box) return;
+    const r = (data && data.cancel_requests || [])[0];
+    if (!r) { box.innerHTML = ''; return; }
+    const color = { pending: '#92400e', approved: '#991b1b', rejected: '#166534' }[r.status] || '#334155';
+    const label = { pending: '&#9203; Cancellation waiting for manager approval', approved: '&#10006; Cancelled', rejected: 'Cancellation request rejected' }[r.status] || r.status;
+    box.innerHTML = `<div style="border:1px solid #e2e8f0;border-left:4px solid ${color};border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:13px">
+      <div style="font-weight:800;color:${color}">${label}</div>
+      <div style="margin-top:4px"><b>Reason</b> (${esc(r.requested_by_name || r.requested_by_id)}, ${fmt(r.created_at)}): ${esc(r.reason)}</div>
+      ${r.decided_by_name ? `<div style="margin-top:3px"><b>${r.status === 'approved' ? 'Approved' : 'Decided'} by</b> ${esc(r.decided_by_name)}, ${fmt(r.decided_at)}${r.decision_remark && r.decision_remark !== r.reason ? `: ${esc(r.decision_remark)}` : ''}</div>` : ''}
+    </div>`;
+  }
+
+  if (typeof api === 'function' && typeof token !== 'undefined' && token) setTimeout(() => loadCancelAccess(), 1200);
+
   // Lists hand their rows here so the menu and quick update know each task.
   const lastTasks = new Map();
   function remember(tasks) {
     (tasks || []).forEach((t) => lastTasks.set(t.task_id, t));
     setTimeout(picked, 0);
     enhanceCompleteModal();
+    loadCancelAccess();
   }
 
-  window.TA = { pick, qaButton, quickAssign, reassignOne, actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember };
+  window.TA = { pick, qaButton, quickAssign, reassignOne, actions, checkbox, rowAttrs, rowClick, menu, quick, picked, clear, bulk, remember, requestCancel, decideCancel, cancelDetail, loadCancelAccess };
 })();

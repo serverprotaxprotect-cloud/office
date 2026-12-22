@@ -24,6 +24,7 @@ const {
 } = require('../services/performanceService');
 const { resolveWorkClassification } = require('../services/workClassificationService');
 const workFlow = require('../services/workFlowService');
+const taskCancel = require('../services/taskCancelService');
 
 // ── IST helper (Asia/Kolkata = UTC+5:30) ─────────────────────
 function nowIST()   { return new Date(Date.now() + (5.5 * 60 * 60 * 1000)); }
@@ -290,6 +291,7 @@ router.get('/', authMiddleware, async (req, res) => {
 
   const where = conds.join(' AND ');
   try {
+    await taskCancel.ensureTables();
     params.push(parseInt(limit)); params.push(offset);
     const result = await db.query(
       `SELECT t.task_id, t.created_at, t.assigned_to_id, t.assigned_to_name,
@@ -300,7 +302,8 @@ router.get('/', authMiddleware, async (req, res) => {
               t.professional_fees, t.total_amount, t.billing_status,
               t.last_updated_at, t.completion_date, t.drive_link,
               t.work_category, t.grouping_name, t.department, t.is_custom_work,
-              CASE WHEN t.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END as is_overdue
+              CASE WHEN t.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date AND t.status NOT IN ('Completed','Cancelled') THEN true ELSE false END as is_overdue,
+              EXISTS (SELECT 1 FROM task_cancel_requests cr WHERE cr.task_id = t.task_id AND cr.status = 'pending') AS cancel_pending
        FROM tasks t WHERE ${where}
        ORDER BY ${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -632,6 +635,204 @@ router.post('/:id/link-stage', authMiddleware, async (req, res) => {
   } finally { conn.release(); }
 });
 
+// ── Task cancellation with approval ───────────────────────────
+// Employees ask; the owner, a manager or HR approves or rejects. Approved = task Cancelled.
+async function cancelTaskNow(conn, user, old, remark) {
+  const by = user.formal_name || user.name;
+  await conn.query(
+    `UPDATE tasks SET status='Cancelled', completion_date=COALESCE(completion_date,$1::date),
+            internal_remark=$2, last_updated_at=NOW(), last_updated_by_id=$3, last_updated_by_name=$4
+      WHERE task_id=$5`,
+    [todayIST(), remark, user.emp_id, by, old.task_id]
+  );
+  await conn.query(
+    `INSERT INTO task_history (log_id,task_id,action,old_status,new_status,old_assigned_to,new_assigned_to,old_due_date,new_due_date,updated_by_id,updated_by_name,updated_at,remark)
+     VALUES ($1,$2,'Cancelled',$3,'Cancelled',$4,$4,$5,$5,$6,$7,NOW(),$8)`,
+    ['LOG_' + uuidv4().replace(/-/g,'').slice(0,10), old.task_id, old.status, old.assigned_to_name, old.due_date, user.emp_id, by, remark]
+  );
+  const prev = { ...old, status: old.status };
+  await syncGSTForTaskStatus(conn, prev, 'Cancelled', user, remark);
+  await syncIncomeTaxForTaskStatus(conn, prev, 'Cancelled', user, remark);
+  await syncComplianceForTaskStatus(conn, prev, 'Cancelled', user, remark);
+  await syncPFESICForTaskStatus(conn, prev, 'Cancelled', user, remark);
+  await syncTrademarkForTaskStatus(conn, old.task_id, 'Cancelled', user);
+}
+
+// Cancel the task and, for a job, its stages that are still open.
+async function cancelWithStages(conn, user, old, remark) {
+  await cancelTaskNow(conn, user, old, remark);
+  await workFlow.ensureTables();
+  const stages = await conn.query(
+    `SELECT t.* FROM task_stage_links l JOIN tasks t ON t.task_id=l.child_task_id
+      WHERE l.parent_task_id=$1 AND t.active_flag=true AND t.status NOT IN ('Completed','Cancelled')`,
+    [old.task_id]
+  );
+  for (const st of stages.rows) await cancelWithStages(conn, user, st, `Job ${old.task_id} cancelled: ${remark}`);
+  return stages.rows.length;
+}
+
+const cancelRemark = (reqRow, decider, note) =>
+  `Cancelled. Reason (${reqRow.requested_by_name || reqRow.requested_by_id}): ${reqRow.reason}` +
+  (decider ? ` | Approved by ${decider}${note ? ': ' + note : ''}` : '');
+
+// GET /api/tasks/cancel-requests?status=pending|approved|rejected|all
+// Approvers see everyone's requests; an employee sees their own.
+router.get('/cancel-requests', authMiddleware, async (req, res) => {
+  try {
+    await taskCancel.ensureTables();
+    const approver = await taskCancel.canApprove(req.user);
+    const params = [];
+    const conds = ['true'];
+    const st = String(req.query.status || 'pending');
+    if (st !== 'all') { params.push(st); conds.push(`r.status=$${params.length}`); }
+    if (!approver) { params.push(req.user.emp_id); conds.push(`r.requested_by_id=$${params.length}`); }
+    const r = await db.query(
+      `SELECT r.*, t.work_name, t.legal_name, t.business_name, t.client_id, t.assigned_to_id, t.assigned_to_name,
+              t.due_date, t.status AS task_status, t.created_by_name
+         FROM task_cancel_requests r LEFT JOIN tasks t ON t.task_id=r.task_id
+        WHERE ${conds.join(' AND ')}
+        ORDER BY COALESCE(r.decided_at, r.created_at) DESC LIMIT 300`,
+      params
+    );
+    const counts = await db.query(
+      `SELECT status, COUNT(*)::int AS n FROM task_cancel_requests r
+        WHERE ${approver ? 'true' : 'r.requested_by_id=$1'} GROUP BY status`,
+      approver ? [] : [req.user.emp_id]
+    );
+    res.json({ success: true, can_approve: approver, requests: r.rows,
+      counts: Object.fromEntries(counts.rows.map(x => [x.status, x.n])) });
+  } catch (err) {
+    console.error('[task cancel] list:', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// POST /api/tasks/:id/cancel-request {reason}
+// Employee: request goes to the owner / manager / HR. Approver: the task is cancelled at once.
+router.post('/:id/cancel-request', authMiddleware, async (req, res) => {
+  const reason = String(req.body.reason || '').trim().slice(0, 2000);
+  if (reason.length < 5) return res.status(400).json({ success: false, message: 'Please write the reason for cancelling (at least a few words).' });
+  try {
+    await taskCancel.ensureTables();
+    const approver = await taskCancel.canApprove(req.user);
+    const conn = await db.pool.connect();
+    let out;
+    let task;
+    try {
+      await conn.query('BEGIN');
+      const t = await conn.query('SELECT * FROM tasks WHERE task_id=$1 AND active_flag=true FOR UPDATE', [req.params.id]);
+      if (!t.rows.length) { const e = new Error('Task not found'); e.statusCode = 404; throw e; }
+      task = t.rows[0];
+      if (['Completed', 'Cancelled'].includes(task.status)) { const e = new Error(`This task is already ${task.status}.`); e.statusCode = 400; throw e; }
+      const mine = [task.assigned_to_id, task.created_by_id].includes(req.user.emp_id);
+      if (!approver && !mine) { const e = new Error('You can request cancellation only for your own tasks.'); e.statusCode = 403; throw e; }
+      const open = await conn.query(`SELECT id FROM task_cancel_requests WHERE task_id=$1 AND status='pending'`, [task.task_id]);
+      const by = req.user.formal_name || req.user.name || req.user.emp_id;
+      if (approver) {
+        const row = { requested_by_id: req.user.emp_id, requested_by_name: by, reason };
+        if (open.rows.length) {
+          await conn.query(
+            `UPDATE task_cancel_requests SET status='approved', decided_by_id=$1, decided_by_name=$2, decision_remark=$3, decided_at=NOW() WHERE id=$4`,
+            [req.user.emp_id, by, reason, open.rows[0].id]);
+        } else {
+          await conn.query(
+            `INSERT INTO task_cancel_requests (task_id, requested_by_id, requested_by_name, reason, status, task_status_before, decided_by_id, decided_by_name, decided_at)
+             VALUES ($1,$2,$3,$4,'approved',$5,$2,$3,NOW())`,
+            [task.task_id, req.user.emp_id, by, reason, task.status]);
+        }
+        const stages = await cancelWithStages(conn, req.user, task, cancelRemark(row, null));
+        out = { status: 'approved', message: `Task cancelled${stages ? ` (with ${stages} open stage${stages > 1 ? 's' : ''})` : ''}.` };
+      } else {
+        if (open.rows.length) { const e = new Error('A cancellation request for this task is already waiting for approval.'); e.statusCode = 409; throw e; }
+        const ins = await conn.query(
+          `INSERT INTO task_cancel_requests (task_id, requested_by_id, requested_by_name, reason, task_status_before)
+           VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+          [task.task_id, req.user.emp_id, by, reason, task.status]);
+        await conn.query(
+          `INSERT INTO task_history (log_id,task_id,action,old_status,new_status,updated_by_id,updated_by_name,updated_at,remark)
+           VALUES ($1,$2,'Cancel requested',$3,$3,$4,$5,NOW(),$6)`,
+          ['LOG_' + uuidv4().replace(/-/g,'').slice(0,10), task.task_id, task.status, req.user.emp_id, by, 'Cancellation requested: ' + reason]);
+        out = { status: 'pending', id: ins.rows[0].id, message: 'Request sent. The task stays in your list as "Waiting for manager approval" until the owner, manager or HR decides.' };
+      }
+      await conn.query('COMMIT');
+    } catch (err) {
+      await conn.query('ROLLBACK');
+      throw err;
+    } finally {
+      conn.release();
+    }
+    if (out.status === 'pending') {
+      try {
+        const ap = await db.query(
+          `SELECT emp_id FROM emplist WHERE status='Active' AND emp_id<>$1
+              AND designation ~* '(^|[^a-z])(director|manager|hr)([^a-z]|$)'`, [req.user.emp_id]);
+        for (const a of ap.rows) {
+          await createNotif(a.emp_id, 'task_cancel_request', 'Task cancellation request',
+            `${req.user.formal_name || req.user.name} asked to cancel "${task.work_name || task.task_id}" (${task.legal_name || task.business_name || ''}). Reason: ${reason}`, task.task_id);
+        }
+      } catch (e) { console.error('[task cancel] notify:', e.message); }
+    }
+    res.json({ success: true, ...out });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ success: false, message: 'A cancellation request for this task is already waiting for approval.' });
+    if (!err.statusCode) console.error('[task cancel] request:', err);
+    res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });
+  }
+});
+
+// PUT /api/tasks/cancel-requests/:rid {action:'approve'|'reject', remark}
+router.put('/cancel-requests/:rid', authMiddleware, async (req, res) => {
+  const action = String(req.body.action || '');
+  const note = String(req.body.remark || '').trim().slice(0, 2000);
+  if (!['approve', 'reject'].includes(action)) return res.status(400).json({ success: false, message: 'Choose approve or reject.' });
+  if (action === 'reject' && note.length < 3) return res.status(400).json({ success: false, message: 'Please write why the request is rejected.' });
+  try {
+    await taskCancel.ensureTables();
+    if (!(await taskCancel.canApprove(req.user))) return res.status(403).json({ success: false, message: 'Only the owner, a manager or HR can decide cancellation requests.' });
+    const by = req.user.formal_name || req.user.name || req.user.emp_id;
+    const conn = await db.pool.connect();
+    let rq; let task; let stages = 0;
+    try {
+      await conn.query('BEGIN');
+      const r = await conn.query(`SELECT * FROM task_cancel_requests WHERE id=$1 FOR UPDATE`, [req.params.rid]);
+      if (!r.rows.length) { const e = new Error('Request not found'); e.statusCode = 404; throw e; }
+      rq = r.rows[0];
+      if (rq.status !== 'pending') { const e = new Error(`This request was already ${rq.status}.`); e.statusCode = 409; throw e; }
+      const t = await conn.query('SELECT * FROM tasks WHERE task_id=$1 FOR UPDATE', [rq.task_id]);
+      task = t.rows[0];
+      await conn.query(
+        `UPDATE task_cancel_requests SET status=$1, decided_by_id=$2, decided_by_name=$3, decision_remark=$4, decided_at=NOW() WHERE id=$5`,
+        [action === 'approve' ? 'approved' : 'rejected', req.user.emp_id, by, note || null, rq.id]);
+      if (action === 'approve' && task && !['Completed', 'Cancelled'].includes(task.status)) {
+        stages = await cancelWithStages(conn, req.user, task, cancelRemark(rq, by, note));
+      } else if (task) {
+        await conn.query(
+          `INSERT INTO task_history (log_id,task_id,action,old_status,new_status,updated_by_id,updated_by_name,updated_at,remark)
+           VALUES ($1,$2,$3,$4,$4,$5,$6,NOW(),$7)`,
+          ['LOG_' + uuidv4().replace(/-/g,'').slice(0,10), task.task_id, action === 'approve' ? 'Cancel approved' : 'Cancel rejected', task.status, req.user.emp_id, by,
+           action === 'approve' ? `Cancellation approved (task already ${task.status})` : 'Cancellation rejected: ' + note]);
+      }
+      await conn.query('COMMIT');
+    } catch (err) {
+      await conn.query('ROLLBACK');
+      throw err;
+    } finally {
+      conn.release();
+    }
+    const label = `"${task?.work_name || rq.task_id}"`;
+    try {
+      await createNotif(rq.requested_by_id, 'task_cancel_decision',
+        action === 'approve' ? 'Task cancellation approved' : 'Task cancellation not approved',
+        action === 'approve' ? `${by} approved cancelling ${label}.${note ? ' Note: ' + note : ''}` : `${by} did not approve cancelling ${label}. Please continue the task. Note: ${note}`,
+        rq.task_id);
+    } catch (e) { console.error('[task cancel] notify:', e.message); }
+    res.json({ success: true, status: action === 'approve' ? 'approved' : 'rejected', stages_cancelled: stages });
+  } catch (err) {
+    if (!err.statusCode) console.error('[task cancel] decide:', err);
+    res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'Server error' });
+  }
+});
+
 router.get('/:id', authMiddleware, async (req, res) => {
   try {
     const r = await db.query('SELECT * FROM tasks WHERE task_id=$1', [req.params.id]);
@@ -652,7 +853,12 @@ router.get('/:id', authMiddleware, async (req, res) => {
         LIMIT 1`,
       [req.params.id]
     );
-    res.json({ success: true, task: r.rows[0], history: hist.rows, company_compliance: compliance.rows[0] || null, job, parent });
+    let cancelRequests = [];
+    try {
+      await taskCancel.ensureTables();
+      cancelRequests = (await db.query(`SELECT * FROM task_cancel_requests WHERE task_id=$1 ORDER BY created_at DESC`, [req.params.id])).rows;
+    } catch (cErr) { console.error('[task cancel] task view:', cErr.message); }
+    res.json({ success: true, task: r.rows[0], history: hist.rows, company_compliance: compliance.rows[0] || null, job, parent, cancel_requests: cancelRequests });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -821,6 +1027,11 @@ router.put('/:id', authMiddleware, async (req, res) => {
         throw err;
       }
       old = existing.rows[0];
+      if (status === 'Cancelled' && old.status !== 'Cancelled' && !(await taskCancel.canApprove(req.user))) {
+        const err = new Error('Employees cannot cancel a task directly. Use "Request cancellation" with a reason; the owner, manager or HR will approve it.');
+        err.statusCode = 403;
+        throw err;
+      }
       meaningfulChange = meaningfulTaskChange(old, req.body);
       if (assigned_to_id && assigned_to_id !== old.assigned_to_id && !due_date && !old.due_date) {
         const err = new Error('Due date required before reassigning task');
