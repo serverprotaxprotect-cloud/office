@@ -77,6 +77,13 @@
     .cd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
     .cd-chip{border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:16px;padding:5px 11px;font-size:12.5px;cursor:pointer}
     .cd-chip:hover,.cd-chip.on{background:#6366f1;color:#fff;border-color:#6366f1}
+    .cd-tp{margin:8px 0 4px 18px;padding:0;font-size:13px;line-height:1.5;color:#1e293b}
+    .cd-src{font-size:11.5px;color:#64748b;margin:2px 0 6px}
+    .cd-quiz{background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:9px 11px;margin:8px 0;font-size:13px}
+    .cd-quiz .cd-chip.ok{background:#16a34a;color:#fff;border-color:#16a34a}
+    .cd-quiz .cd-chip.bad{background:#dc2626;color:#fff;border-color:#dc2626}
+    .cd-quiz .cd-chip:disabled{cursor:default}
+    .cd-tx{margin-top:7px;font-size:12.5px;color:#334155}
     .cd-item.praise{background:linear-gradient(180deg,#fefce8,#fff)}
     .cd-btn.fun{background:linear-gradient(135deg,#f59e0b,#ec4899)}
     .cd-wt{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px}
@@ -205,6 +212,7 @@
     overlay.innerHTML = `<div class="cd-box" role="dialog" aria-modal="true">
       <div class="cd-head"><div class="cd-av">🤖</div><div>
         ${formal ? `<h2>Dear ${esc(name)},</h2><p>A quick question from Claude Desk. One tap is enough.</p>`
+          : list.every((c) => c.kind === 'training') ? `<h2>${greet()} ${esc(name)} ji!</h2><p>Aaj ka compliance update aur ek chhota sa quiz. 2 minute, aur aap ek step aage 📚</p>`
           : `<h2>${greet()} ${esc(name)} ji!</h2><p>Claude ka chhota sa message. Ek tap mein jawab do, phir kaam pe lag jao 🚀</p>`}
       </div>${streak}</div>
       ${list.map((c) => {
@@ -220,6 +228,20 @@
             <div class="cd-date">${fmtDate(c.checkin_date)}</div><h3>${esc(c.title)}</h3><div class="cd-msg">${esc(c.message)}</div>
             ${wrapHtml(c, pl)}
             <div class="cd-err"></div><button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}">🚀 Din ka update bhejo</button></div>`;
+        }
+        if (kind === 'training') {
+          // Daily compliance update (GST / Income Tax / MCA) + a one-question quiz.
+          const pts = (pl.points || []).map((x) => `<li>${esc(x)}</li>`).join('');
+          const qz = pl.quiz && pl.quiz.q && Array.isArray(pl.quiz.options) ? pl.quiz : null;
+          return `<div class="cd-item training" data-id="${esc(c.id)}" data-kind="training">
+            <div class="cd-date">📚 ${esc(pl.topic || 'Compliance update')} · ${fmtDate(c.checkin_date)}</div><h3>${esc(c.title)}</h3><div class="cd-msg">${esc(c.message)}</div>
+            ${pts ? `<ul class="cd-tp">${pts}</ul>` : ''}
+            ${pl.source ? `<div class="cd-src">Source: ${esc(pl.source)}</div>` : ''}
+            ${qz ? `<div class="cd-quiz"><b>🧠 Quick quiz:</b> ${esc(qz.q)}
+              <div class="cd-chips">${qz.options.map((o, i) => `<button type="button" class="cd-chip" data-tq="${i}">${esc(o)}</button>`).join('')}</div>
+              <div class="cd-tx" style="display:none" data-answer="${esc(qz.answer)}">${esc(qz.explain || '')}</div></div>` : ''}
+            <div class="cd-err"></div>
+            <button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}" ${qz ? 'disabled' : ''} data-quick="📚 Padh liya, samajh gaya">${qz ? 'Pehle quiz ka jawab do 👆' : '✅ Padh liya, samajh gaya'}</button></div>`;
         }
         if (kind === 'points') {
           // Duplicate work found: points cut, with the reason; accept, or raise a dispute with a reason.
@@ -298,6 +320,26 @@
       box.style.display = box.style.display === 'none' ? '' : 'none';
       disp.classList.toggle('on');
       if (box.style.display !== 'none') box.querySelector('textarea').focus();
+      return;
+    }
+    const tq = event.target.closest('[data-tq]');
+    if (tq) {
+      const quiz = tq.closest('.cd-quiz');
+      if (quiz.dataset.done) return;
+      quiz.dataset.done = '1';
+      const tx = quiz.querySelector('.cd-tx');
+      const right = String(tq.dataset.tq) === String(tx.dataset.answer);
+      quiz.querySelectorAll('[data-tq]').forEach((b) => {
+        b.disabled = true;
+        if (String(b.dataset.tq) === String(tx.dataset.answer)) b.classList.add('ok');
+      });
+      if (!right) tq.classList.add('bad');
+      tx.style.display = '';
+      tx.insertAdjacentHTML('afterbegin', right ? '<b>✅ Sahi jawab! Shabaash.</b> ' : '<b>❌ Galat, koi baat nahi, ab yaad rahega.</b> ');
+      const save = quiz.closest('.cd-item').querySelector('[data-cd-save]');
+      save.disabled = false;
+      save.textContent = '✅ Samajh gaya';
+      save.dataset.quick = `📚 Quiz: "${tq.textContent}" (${right ? 'correct' : 'wrong'}). Padh liya, samajh gaya`;
       return;
     }
     const chip = event.target.closest('.cd-chip');
@@ -493,7 +535,7 @@
         return;
       }
       const today = data.today || new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-      const old = all.filter((c) => c.kind !== 'praise' && c.checkin_date && c.checkin_date < today);
+      const old = all.filter((c) => c.kind !== 'praise' && c.kind !== 'training' && c.checkin_date && c.checkin_date < today);
       let list;
       let opts = {};
       if (!data.punched_in && data.punched_in !== undefined) {

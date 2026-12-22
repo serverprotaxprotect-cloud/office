@@ -234,7 +234,7 @@ router.post('/mark', authMiddleware, async (req, res) => {
     if (req.user.user_type === 'employee' && !req.user.is_claude) {
       const deskOpen = await db.query(
         `SELECT COUNT(*)::int AS n FROM claude_checkins
-          WHERE organization_id=$1 AND emp_id=$2 AND status='open' AND kind <> 'praise'
+          WHERE organization_id=$1 AND emp_id=$2 AND status='open' AND kind NOT IN ('praise','training')
             AND ($3::text = 'OUT' OR checkin_date < $4::date)`,
         [req.user.organization_id, emp_id, upperAction, today]
       ).catch(() => ({ rows: [{ n: 0 }] }));
