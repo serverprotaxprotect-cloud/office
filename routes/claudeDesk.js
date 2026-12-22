@@ -32,14 +32,26 @@ async function viewerOnly(req, res, next) {
 router.get('/my', authMiddleware, ready, async (req, res) => {
   try {
     if (req.user.user_type !== 'employee' || req.user.is_claude) return res.json({ success: true, checkins: [] });
-    const r = await db.query(
-      `SELECT id, to_char(checkin_date,'YYYY-MM-DD') AS checkin_date, kind, title, message, payload, created_at
-         FROM claude_checkins
-        WHERE organization_id=$1 AND emp_id=$2 AND status='open'
-        ORDER BY created_at ASC LIMIT 10`,
-      [req.user.organization_id, req.user.emp_id]
-    );
-    res.json({ success: true, checkins: r.rows });
+    const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    const [r, p] = await Promise.all([
+      db.query(
+        `SELECT id, to_char(checkin_date,'YYYY-MM-DD') AS checkin_date, kind, title, message, payload, created_at
+           FROM claude_checkins
+          WHERE organization_id=$1 AND emp_id=$2 AND status='open'
+          ORDER BY created_at ASC LIMIT 10`,
+        [req.user.organization_id, req.user.emp_id]
+      ),
+      // Popups wait until the employee has marked IN today (Gupta, 22 Dec).
+      db.query(`SELECT action FROM attendance_log WHERE emp_id=$1 AND date::date=$2`, [req.user.emp_id, today])
+        .catch(() => ({ rows: [] })),
+    ]);
+    res.json({
+      success: true,
+      today,
+      punched_in: p.rows.some((x) => x.action === 'IN'),
+      punched_out: p.rows.some((x) => x.action === 'OUT'),
+      checkins: r.rows,
+    });
   } catch (err) {
     console.error('claude desk my:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });

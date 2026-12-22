@@ -663,7 +663,7 @@
 </div>
 
 <script src="/assets/auth-session.js"></script>
-<script src="/assets/claude-desk.js?v=20261219-1"></script>
+<script src="/assets/claude-desk.js?v=20261222-1"></script>
 <script src="/assets/simplewebauthn-browser.umd.min.js"></script>
 <script>
 // ── Auth guard ──────────────────────────────────────────
@@ -1028,6 +1028,9 @@ async function markAttendance(action) {
       } else if (data.code === 'CAMPAIGN_REQUIRED') {
         showToast(data.message, 'error');
         checkCampaigns(true);
+      } else if (data.code === 'CLAUDE_DESK_REQUIRED') {
+        showToast(data.message, 'error');
+        if (window.CDLoadPopup) window.CDLoadPopup(true);
       } else if (data.code === 'MONITOR_PUNCH_OUT_BLOCKED') {
         showToast('Punch OUT blocked by Employee Monitor. Please complete the required action or submit an explanation for review.', 'error');
       } else {
