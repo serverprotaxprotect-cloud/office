@@ -212,7 +212,7 @@ router.post('/desk/checkins', deskReady, async (req, res) => {
     if (!empId || !title || !message) return res.status(400).json({ success: false, message: 'emp_id, title and message required' });
     let emp = await db.query(`SELECT emp_id, COALESCE(formal_name, name) AS name FROM emplist WHERE emp_id=$1`, [empId]);
     // A question for the owner / an admin login: emp_id is the admin username (e.g. CSAK2017).
-    if (!emp.rows.length && kind === 'question') {
+    if (!emp.rows.length && (kind === 'question' || kind === 'training')) {
       emp = await db.query(`SELECT username AS emp_id, name FROM admins WHERE username=$1 AND status='Active'`, [empId]);
     }
     if (!emp.rows.length) return res.status(404).json({ success: false, message: 'Employee not found' });

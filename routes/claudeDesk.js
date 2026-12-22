@@ -50,7 +50,7 @@ router.get('/my', authMiddleware, ready, async (req, res) => {
           WHERE organization_id=$1 AND emp_id=$2 AND status='open'
             -- Training / compliance updates (Gupta, 22 Dec): only on their own day, 11 AM to 5 PM IST,
             -- so they never get in the way of punch IN / OUT.
-            AND (kind <> 'training' OR (checkin_date = $3::date AND $4::int BETWEEN 11 AND 16))
+            AND (kind <> 'training' OR (checkin_date = $3::date AND ($4::int BETWEEN 11 AND 16 OR payload->>'show_now' = 'true')))
           ORDER BY created_at ASC LIMIT 10`,
         [req.user.organization_id, req.user.emp_id, today, new Date(Date.now() + 19800000).getUTCHours()]
       ),
