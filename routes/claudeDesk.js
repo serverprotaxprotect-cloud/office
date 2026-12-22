@@ -124,7 +124,7 @@ async function pointsBetween(org, t0, t1) {
   const d0 = toTs(t0), d1 = toTs(t1);
   // Effort-based (Gupta, 16 Dec): each completed task earns 1-10 points by the kind of work
   // (utils/workPoints.js), +1 if done by its due date; updates: 1 per task per day (creating
-  // a task is not an update); +2 per day in by 10:20.
+  // a task is not an update; a task that ends Cancelled earns nothing); +2 per day in by 10:20.
   const [base, done] = await Promise.all([
     db.query(
       `WITH wk AS (SELECT $2::timestamptz AS d0, $3::timestamptz AS d1),
@@ -135,6 +135,8 @@ async function pointsBetween(org, t0, t1) {
                    FROM task_history h, wk
                   WHERE COALESCE(h.action,'') <> 'Created'
                     AND NOT EXISTS (SELECT 1 FROM claude_task_points dp WHERE dp.task_id = h.task_id AND dp.kind = 'duplicate')
+                    -- Cancelled tasks earn nothing, not even for updates made before the cancel (Gupta, 22 Dec).
+                    AND NOT EXISTS (SELECT 1 FROM tasks ct WHERE ct.task_id = h.task_id AND ct.status = 'Cancelled')
                     AND h.updated_at >= wk.d0 AND h.updated_at < wk.d1) x GROUP BY 1),
        att AS (SELECT a.emp_id, COUNT(*) FILTER (WHERE a.first_in IS NOT NULL AND a.first_in::time <= $1::time)::int AS on_time_days,
                       COUNT(*)::int AS days
