@@ -38,8 +38,9 @@ router.get('/my', authMiddleware, ready, async (req, res) => {
       const q = await db.query(
         `SELECT id, to_char(checkin_date,'YYYY-MM-DD') AS checkin_date, kind, title, message, payload, created_at
            FROM claude_checkins WHERE organization_id=$1 AND emp_id=$2 AND status='open'
+            AND (kind <> 'training' OR (checkin_date = $3::date AND ($4::int BETWEEN 11 AND 16 OR payload->>'show_now' = 'true')))
           ORDER BY created_at ASC LIMIT 10`,
-        [req.user.organization_id, req.user.emp_id]
+        [req.user.organization_id, req.user.emp_id, today, new Date(Date.now() + 19800000).getUTCHours()]
       );
       return res.json({ success: true, today, punched_in: true, punched_out: false, checkins: q.rows });
     }

@@ -212,6 +212,7 @@
     overlay.innerHTML = `<div class="cd-box" role="dialog" aria-modal="true">
       <div class="cd-head"><div class="cd-av">🤖</div><div>
         ${formal ? `<h2>Dear ${esc(name)},</h2><p>A quick question from Claude Desk. One tap is enough.</p>`
+          : list.every((c) => c.kind === 'training') && user.user_type === 'admin' ? `<h2>Dear ${esc(name)},</h2><p>Today's compliance update for the team, with a one-question quiz.</p>`
           : list.every((c) => c.kind === 'training') ? `<h2>${greet()} ${esc(name)} ji!</h2><p>Aaj ka compliance update aur ek chhota sa quiz. 2 minute, aur aap ek step aage 📚</p>`
           : `<h2>${greet()} ${esc(name)} ji!</h2><p>Claude ka chhota sa message. Ek tap mein jawab do, phir kaam pe lag jao 🚀</p>`}
       </div>${streak}</div>
