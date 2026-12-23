@@ -540,7 +540,10 @@
       let list;
       let opts = {};
       if (!data.punched_in && data.punched_in !== undefined) {
-        list = old; // earlier days' answers are due before marking IN
+        // Earlier days' answers are due before marking IN. Training (shown only 11 AM-5 PM by the
+        // server) does not wait for IN: the manager and staff who do not mark attendance see it too.
+        list = old.concat(all.filter((c) => c.kind === 'training' && !(snoozedUntil(c.id) > Date.now())));
+        if (list.length && list.every((c) => c.kind === 'training')) opts = { snooze: !force && list.every((c) => !snoozedUntil(c.id)) };
       } else {
         const now = Date.now();
         const work = all.filter((c) => c.kind !== 'praise');
