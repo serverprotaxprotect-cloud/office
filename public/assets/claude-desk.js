@@ -168,6 +168,11 @@
   const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Namaste' : 'Good evening'; };
   const quizKey = (id) => 'cdQuizStarted:' + id;
   const quizStarted = (id) => { try { return !!localStorage.getItem(quizKey(id)); } catch (e) { return false; } };
+  // Training is optional (Gupta, 23 Dec): "Skip" (after an "are you sure") hides it from the popup;
+  // it stays open and can be taken later from the notifications or the "Today's quiz" button (till 5 PM).
+  const skipKey = (id) => 'cdTrainSkip:' + id;
+  const trainSkipped = (id) => { try { return !!localStorage.getItem(skipKey(id)); } catch (e) { return false; } };
+  let pendingTraining = [];
   const parsePayload = (c) => { try { return typeof c.payload === 'string' ? JSON.parse(c.payload) : (c.payload || {}); } catch (e) { return {}; } };
 
   function confetti() {
@@ -224,7 +229,7 @@
     overlay.innerHTML = `<div class="cd-box" role="dialog" aria-modal="true">
       <div class="cd-head"><div class="cd-av">🤖</div><div>
         ${formal ? `<h2>Dear ${esc(name)},</h2><p>A quick question from Claude Desk. One tap is enough.</p>`
-          : list.every((c) => c.kind === 'training') && user.user_type === 'admin' ? `<h2>Dear ${esc(name)},</h2><p>Today's compliance update for the team, with a one-question quiz.</p>`
+          : list.every((c) => c.kind === 'training') && user.user_type === 'admin' ? `<h2>Dear ${esc(name)},</h2><p>Today's compliance update for the team, with a short quiz.</p>`
           : list.every((c) => c.kind === 'training') ? `<h2>${greet()} ${esc(name)} ji!</h2><p>Aaj ka compliance update aur ek chhota sa quiz. 2 minute, aur aap ek step aage 📚</p>`
           : `<h2>${greet()} ${esc(name)} ji!</h2><p>Claude ka chhota sa message. Ek tap mein jawab do, phir kaam pe lag jao 🚀</p>`}
       </div>${streak}</div>
@@ -247,6 +252,7 @@
           // question and submit. No going back to the update once the quiz has started. The server scores
           // it: 2 points for each correct answer.
           const pts = (pl.points || []).map((x) => `<li>${esc(x)}</li>`).join('');
+          const formalT = user.user_type === 'admin';
           const qs = Array.isArray(pl.questions) ? pl.questions : [];
           const started = qs.length && quizStarted(c.id);
           const quiz = qs.length ? `<div class="cd-quizbox" ${started ? '' : 'style="display:none"'}>
@@ -264,7 +270,15 @@
                 : `<div class="cd-err"></div><button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}" data-quick="📚 Padh liya, samajh gaya">✅ Padh liya, samajh gaya</button>`}</div>`;
           return `<div class="cd-item training" data-id="${esc(c.id)}" data-kind="training">
             <div class="cd-date">📚 ${esc(pl.topic || 'Compliance update')} · ${fmtDate(c.checkin_date)}</div><h3>${esc(c.title)}</h3>
-            ${read}${quiz}<div class="cd-result"></div></div>`;
+            ${read}${quiz}<div class="cd-result"></div>
+            ${qs.length ? `<div class="cd-skipbox">
+              <button type="button" class="cd-later" data-train-skip="${esc(c.id)}">⏭ ${formalT ? 'Skip for now' : 'Abhi skip karo (baad mein de sakte ho)'}</button>
+              <div class="cd-skipask" style="display:none">
+                <div class="cd-note">${formalT ? `Are you sure you want to skip? This quiz is worth <b>${qs.length * 2} points</b>. You can take it later from Notifications (until 5 PM).`
+                  : `Are you sure you want to skip? Ye quiz <b>${qs.length * 2} points</b> ka hai, jo aapko Employee of the Week ya Employee of the Month banne mein help kar sakta hai 🏆 Baad mein Notifications se de sakte ho (5 PM tak).`}</div>
+                <div class="cd-chips"><button type="button" class="cd-chip" data-train-skip-yes="${esc(c.id)}">${formalT ? 'Yes, skip' : 'Haan, skip karo'}</button>
+                  <button type="button" class="cd-btn fun" data-train-skip-no="1">${formalT ? 'No, take the quiz' : 'Nahi, quiz dunga 💪'}</button></div>
+              </div></div>` : ''}</div>`;
         }
         if (kind === 'points') {
           // Duplicate work found: points cut, with the reason; accept, or raise a dispute with a reason.
@@ -343,6 +357,19 @@
       box.style.display = box.style.display === 'none' ? '' : 'none';
       disp.classList.toggle('on');
       if (box.style.display !== 'none') box.querySelector('textarea').focus();
+      return;
+    }
+    const tskip = event.target.closest('[data-train-skip]');
+    if (tskip) { const ask = tskip.parentElement.querySelector('.cd-skipask'); tskip.style.display = 'none'; ask.style.display = ''; return; }
+    if (event.target.closest('[data-train-skip-no]')) {
+      const box = event.target.closest('.cd-skipbox');
+      box.querySelector('.cd-skipask').style.display = 'none'; box.querySelector('[data-train-skip]').style.display = ''; return;
+    }
+    const tyes = event.target.closest('[data-train-skip-yes]');
+    if (tyes) {
+      try { localStorage.setItem(skipKey(tyes.dataset.trainSkipYes), '1'); } catch (e) { /* ignore */ }
+      renderPopup([], null, {});
+      await loadPopup();
       return;
     }
     const qnext = event.target.closest('[data-quiz-next]');
@@ -515,7 +542,7 @@
       <li>⏱️ <b>+1</b> bonus when you complete a task by its due date</li>
       <li>✍️ <b>+1</b> per task per day for an update with a clear remark</li>
       <li>⏰ <b>+2</b> for every day you mark attendance by 10:20 AM</li>
-      <li>🧠 <b>+2</b> for every correct answer in the daily training quiz (11 AM to 5 PM)</li>
+      <li>🧠 <b>+2</b> for every correct answer in the daily training quiz (11 AM to 5 PM). Skipped it? Take it later from Notifications or the "Today's quiz" button, until 5 PM</li>
       <li>🔥 Update your tasks every day to build your streak and unlock badges</li>
       <li>🥷 Finish work before the due date to earn the Deadline Ninja badge</li>
       <li>🏅 Climb the levels: 🥉 Bronze → 🥈 Silver (100) → 🥇 Gold (300) → 💎 Platinum (700 total points)</li>
@@ -583,7 +610,11 @@
     try {
       const admin = user.user_type === 'admin';
       const [data, stats] = await Promise.all([call('/my'), admin ? Promise.resolve(null) : (lastStats ? Promise.resolve(lastStats) : loadStats())]);
-      const all = data.checkins || [];
+      const got = data.checkins || [];
+      pendingTraining = got.filter((c) => c.kind === 'training' && (parsePayload(c).questions || []).length);
+      // Skipped training stays out of the popup unless opened on purpose (force: notifications / quiz button).
+      const all = force ? got : got.filter((c) => !(c.kind === 'training' && trainSkipped(c.id)));
+      showQuizPill();
       // A question (e.g. to the owner) shows at once, is not snoozed and must be answered.
       const questions = all.filter((c) => c.kind === 'question');
       if (admin || questions.length) {
@@ -631,6 +662,31 @@
     }
   }
   window.CDLoadPopup = loadPopup;
+
+  // "Today's quiz" button + notification card while a skipped quiz is still open.
+  function skippedTraining() { return pendingTraining.filter((c) => trainSkipped(c.id)); }
+  function quizPoints(list) { return list.reduce((n, c) => n + 2 * (parsePayload(c).questions || []).length, 0); }
+  function showQuizPill() {
+    let pill = document.getElementById('cdQuizPill');
+    const sk = skippedTraining();
+    if (!sk.length) { if (pill) pill.remove(); return; }
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.id = 'cdQuizPill'; pill.type = 'button';
+      pill.style.cssText = 'position:fixed;right:18px;bottom:84px;z-index:9998;border:0;border-radius:24px;padding:10px 16px;font-weight:700;font-size:13px;color:#fff;background:linear-gradient(135deg,#6366f1,#ec4899);box-shadow:0 6px 18px rgba(99,102,241,.35);cursor:pointer';
+      pill.addEventListener('click', () => loadPopup(true));
+      document.body.appendChild(pill);
+    }
+    pill.textContent = `📚 Today's quiz · ${quizPoints(sk)} points`;
+  }
+  window.CDOpenTraining = () => loadPopup(true);
+  window.CDTrainingCardHtml = () => {
+    const sk = skippedTraining();
+    if (!sk.length) return '';
+    return `<div onclick="window.CDOpenTraining && window.CDOpenTraining()" style="cursor:pointer;padding:12px 14px;margin-bottom:12px;border-radius:12px;background:linear-gradient(135deg,#eef2ff,#fdf2f8);border:1.5px solid #c7d2fe">
+      <div style="font-weight:800;font-size:14px;color:#3730a3">📚 Today's compliance quiz is waiting · ${quizPoints(sk)} points</div>
+      <div style="font-size:12px;color:#475569;margin-top:3px">You skipped it earlier. Tap here to read the update and take the quiz (until 5 PM).</div></div>`;
+  };
 
   document.addEventListener('click', (e) => {
     const later = e.target.closest && e.target.closest('[data-cd-later]');

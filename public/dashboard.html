@@ -663,7 +663,7 @@
 </div>
 
 <script src="/assets/auth-session.js"></script>
-<script src="/assets/claude-desk.js?v=20261223-2"></script>
+<script src="/assets/claude-desk.js?v=20261223-3"></script>
 <script src="/assets/simplewebauthn-browser.umd.min.js"></script>
 <script>
 // ── Auth guard ──────────────────────────────────────────
@@ -1578,16 +1578,17 @@ async function loadNotifications(silent = false) {
 
 function renderNotifList(notifs) {
   const list = document.getElementById('notifList');
+  const cdCard = window.CDTrainingCardHtml ? window.CDTrainingCardHtml() : '';
   if (!notifs.length) {
-    list.innerHTML = '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:24px 0;">No notifications</p>';
+    list.innerHTML = cdCard + '<p style="color:#94a3b8;font-size:14px;text-align:center;padding:24px 0;">No notifications</p>';
     return;
   }
-  list.innerHTML = notifs.map(n => {
+  list.innerHTML = cdCard + notifs.map(n => {
     const icon = NOTIF_ICONS[n.type] || '🔔';
     const time = new Date(n.created_at).toLocaleString('en-IN', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit', hour12:true });
     const bg   = n.is_read ? '#f8fafc' : '#eff6ff';
     const border = n.is_read ? '#e2e8f0' : '#bfdbfe';
-    return `<div onclick="markRead(${n.id}, this)"
+    return `<div onclick="markRead(${n.id}, this)${n.type === 'claude_desk' ? ';window.CDOpenTraining&&window.CDOpenTraining()' : ''}"
       style="padding:12px;margin-bottom:8px;background:${bg};border:1.5px solid ${border};border-radius:12px;cursor:pointer;transition:background .2s;">
       <div style="display:flex;align-items:flex-start;gap:10px;">
         <span style="font-size:22px;flex-shrink:0;">${icon}</span>

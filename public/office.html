@@ -2393,7 +2393,7 @@
 
 <script src="/assets/address-autocomplete.js"></script>
 <script src="/assets/auth-session.js"></script>
-<script src="/assets/claude-desk.js?v=20261223-2"></script>
+<script src="/assets/claude-desk.js?v=20261223-3"></script>
 <script src="/assets/work-flow.js?v=20261216-3"></script>
 <script src="/assets/task-actions.js?v=20261222-3"></script>
 <script src="/assets/payment-request.js"></script>
@@ -4559,6 +4559,7 @@ async function loadNotifications() {
   }
 
   if (!html) html = '<div class="empty-msg">&#127881; No pending alerts. All tasks are on track!</div>';
+  if (window.CDTrainingCardHtml) html = window.CDTrainingCardHtml() + html;
   el.innerHTML = html;
 }
 
