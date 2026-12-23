@@ -84,6 +84,16 @@
     .cd-quiz .cd-chip.bad{background:#dc2626;color:#fff;border-color:#dc2626}
     .cd-quiz .cd-chip:disabled{cursor:default}
     .cd-tx{margin-top:7px;font-size:12.5px;color:#334155}
+    .cd-qhead{font-size:13px;color:#4338ca;margin:4px 0 8px}
+    .cd-opts{display:flex;flex-direction:column;gap:6px;margin-top:7px}
+    .cd-opt{text-align:left;border:1px solid #cbd5e1;background:#fff;border-radius:9px;padding:8px 11px;font-size:13px;cursor:pointer}
+    .cd-opt:hover{border-color:#6366f1}
+    .cd-opt.on{background:#eef2ff;border-color:#6366f1;font-weight:700}
+    .cd-opt.ok{background:#16a34a;color:#fff;border-color:#16a34a}
+    .cd-opt.bad{background:#dc2626;color:#fff;border-color:#dc2626}
+    .cd-opt:disabled{cursor:default}
+    .cd-note{font-size:12px;color:#92400e;background:#fef3c7;border-radius:8px;padding:6px 9px;margin:8px 0}
+    .cd-score{font-size:16px;font-weight:800;color:#1e293b;margin:10px 0}
     .cd-item.praise{background:linear-gradient(180deg,#fefce8,#fff)}
     .cd-btn.fun{background:linear-gradient(135deg,#f59e0b,#ec4899)}
     .cd-wt{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px}
@@ -156,6 +166,8 @@
   let overlay = null;
   let current = [];
   const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Namaste' : 'Good evening'; };
+  const quizKey = (id) => 'cdQuizStarted:' + id;
+  const quizStarted = (id) => { try { return !!localStorage.getItem(quizKey(id)); } catch (e) { return false; } };
   const parsePayload = (c) => { try { return typeof c.payload === 'string' ? JSON.parse(c.payload) : (c.payload || {}); } catch (e) { return {}; } };
 
   function confetti() {
@@ -231,18 +243,28 @@
             <div class="cd-err"></div><button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}">🚀 Din ka update bhejo</button></div>`;
         }
         if (kind === 'training') {
-          // Daily compliance update (GST / Income Tax / MCA) + a one-question quiz.
+          // Daily compliance update, then a quiz (Gupta, 23 Dec): read the update, tap Next, answer every
+          // question and submit. No going back to the update once the quiz has started. The server scores
+          // it: 2 points for each correct answer.
           const pts = (pl.points || []).map((x) => `<li>${esc(x)}</li>`).join('');
-          const qz = pl.quiz && pl.quiz.q && Array.isArray(pl.quiz.options) ? pl.quiz : null;
+          const qs = Array.isArray(pl.questions) ? pl.questions : [];
+          const started = qs.length && quizStarted(c.id);
+          const quiz = qs.length ? `<div class="cd-quizbox" ${started ? '' : 'style="display:none"'}>
+              <div class="cd-qhead">🧠 Quiz: ${qs.length} sawaal, har sahi jawab par <b>2 points</b></div>
+              ${qs.map((x, qi) => `<div class="cd-quiz" data-qi="${qi}"><b>Q${qi + 1}.</b> ${esc(x.q)}
+                <div class="cd-opts">${x.options.map((o, oi) => `<button type="button" class="cd-opt" data-qi="${qi}" data-oi="${oi}">${String.fromCharCode(65 + oi)}. ${esc(o)}</button>`).join('')}</div></div>`).join('')}
+              <div class="cd-err"></div>
+              <button class="cd-btn fun" type="button" data-quiz-submit="${esc(c.id)}" disabled>Sabhi sawaal ka jawab do 👆</button></div>` : '';
+          const read = `<div class="cd-read" ${started ? 'style="display:none"' : ''}>
+              <div class="cd-msg">${esc(c.message)}</div>
+              ${pts ? `<ul class="cd-tp">${pts}</ul>` : ''}
+              ${pl.source ? `<div class="cd-src">Source: ${esc(pl.source)}</div>` : ''}
+              ${qs.length ? `<div class="cd-note">Dhyan se padh lo: Next dabane ke baad update wapas nahi dikhega 🙂</div>
+                <button class="cd-btn fun" type="button" data-quiz-next="${esc(c.id)}">Next: Quiz shuru karo ➡️</button>`
+                : `<div class="cd-err"></div><button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}" data-quick="📚 Padh liya, samajh gaya">✅ Padh liya, samajh gaya</button>`}</div>`;
           return `<div class="cd-item training" data-id="${esc(c.id)}" data-kind="training">
-            <div class="cd-date">📚 ${esc(pl.topic || 'Compliance update')} · ${fmtDate(c.checkin_date)}</div><h3>${esc(c.title)}</h3><div class="cd-msg">${esc(c.message)}</div>
-            ${pts ? `<ul class="cd-tp">${pts}</ul>` : ''}
-            ${pl.source ? `<div class="cd-src">Source: ${esc(pl.source)}</div>` : ''}
-            ${qz ? `<div class="cd-quiz"><b>🧠 Quick quiz:</b> ${esc(qz.q)}
-              <div class="cd-chips">${qz.options.map((o, i) => `<button type="button" class="cd-chip" data-tq="${i}">${esc(o)}</button>`).join('')}</div>
-              <div class="cd-tx" style="display:none" data-answer="${esc(qz.answer)}">${esc(qz.explain || '')}</div></div>` : ''}
-            <div class="cd-err"></div>
-            <button class="cd-btn fun" type="button" data-cd-save="${esc(c.id)}" ${qz ? 'disabled' : ''} data-quick="📚 Padh liya, samajh gaya">${qz ? 'Pehle quiz ka jawab do 👆' : '✅ Padh liya, samajh gaya'}</button></div>`;
+            <div class="cd-date">📚 ${esc(pl.topic || 'Compliance update')} · ${fmtDate(c.checkin_date)}</div><h3>${esc(c.title)}</h3>
+            ${read}${quiz}<div class="cd-result"></div></div>`;
         }
         if (kind === 'points') {
           // Duplicate work found: points cut, with the reason; accept, or raise a dispute with a reason.
@@ -323,26 +345,59 @@
       if (box.style.display !== 'none') box.querySelector('textarea').focus();
       return;
     }
-    const tq = event.target.closest('[data-tq]');
-    if (tq) {
-      const quiz = tq.closest('.cd-quiz');
-      if (quiz.dataset.done) return;
-      quiz.dataset.done = '1';
-      const tx = quiz.querySelector('.cd-tx');
-      const right = String(tq.dataset.tq) === String(tx.dataset.answer);
-      quiz.querySelectorAll('[data-tq]').forEach((b) => {
-        b.disabled = true;
-        if (String(b.dataset.tq) === String(tx.dataset.answer)) b.classList.add('ok');
-      });
-      if (!right) tq.classList.add('bad');
-      tx.style.display = '';
-      tx.insertAdjacentHTML('afterbegin', right ? '<b>✅ Sahi jawab! Shabaash.</b> ' : '<b>❌ Galat, koi baat nahi, ab yaad rahega.</b> ');
-      const save = quiz.closest('.cd-item').querySelector('[data-cd-save]');
-      save.disabled = false;
-      save.textContent = '✅ Samajh gaya';
-      save.dataset.quick = `📚 Quiz: "${tq.textContent}" (${right ? 'correct' : 'wrong'}). Padh liya, samajh gaya`;
+    const qnext = event.target.closest('[data-quiz-next]');
+    if (qnext) {
+      const item = qnext.closest('.cd-item');
+      try { localStorage.setItem(quizKey(qnext.dataset.quizNext), '1'); } catch (e) { /* ignore */ }
+      item.querySelector('.cd-read').remove(); // no going back to the update
+      item.querySelector('.cd-quizbox').style.display = '';
       return;
     }
+    const opt = event.target.closest('.cd-opt');
+    if (opt) {
+      const box = opt.closest('.cd-quizbox');
+      if (box.dataset.done) return;
+      opt.parentElement.querySelectorAll('.cd-opt').forEach((b) => b.classList.remove('on'));
+      opt.classList.add('on');
+      const total = box.querySelectorAll('.cd-quiz').length;
+      const picked = box.querySelectorAll('.cd-opt.on').length;
+      const sub = box.querySelector('[data-quiz-submit]');
+      sub.disabled = picked < total;
+      sub.textContent = picked < total ? `${picked}/${total} jawab diye, baaki bhi do 👆` : '✅ Submit karo';
+      return;
+    }
+    const qsub = event.target.closest('[data-quiz-submit]');
+    if (qsub) {
+      const box = qsub.closest('.cd-quizbox');
+      const item = qsub.closest('.cd-item');
+      const err = box.querySelector('.cd-err');
+      const answers = [...box.querySelectorAll('.cd-quiz')].map((q) => { const on = q.querySelector('.cd-opt.on'); return on ? Number(on.dataset.oi) : -1; });
+      if (answers.some((a) => a < 0)) { err.textContent = 'Sabhi sawaal ka jawab do 🙂'; return; }
+      qsub.disabled = true; qsub.textContent = 'Check ho raha hai...';
+      try {
+        const r = await call(`/my/${encodeURIComponent(qsub.dataset.quizSubmit)}/quiz`, { method: 'POST', body: JSON.stringify({ answers }) });
+        box.dataset.done = '1';
+        try { localStorage.removeItem(quizKey(qsub.dataset.quizSubmit)); } catch (e) { /* ignore */ }
+        r.review.forEach((x, qi) => {
+          const q = box.querySelector(`.cd-quiz[data-qi="${qi}"]`);
+          q.querySelectorAll('.cd-opt').forEach((b) => {
+            b.disabled = true;
+            if (Number(b.dataset.oi) === x.answer) b.classList.add('ok');
+            else if (Number(b.dataset.oi) === x.picked) b.classList.add('bad');
+          });
+          if (x.explain) q.insertAdjacentHTML('beforeend', `<div class="cd-tx">${x.correct ? '✅' : '❌'} ${esc(x.explain)}</div>`);
+        });
+        qsub.remove();
+        const res = item.querySelector('.cd-result');
+        res.innerHTML = `<div class="cd-score">${r.correct === r.total ? '🏆' : r.correct ? '👏' : '📖'} ${r.correct}/${r.total} sahi · <b>+${r.points} points</b></div>
+          <button class="cd-btn" type="button" data-quiz-done="1">Theek hai 👍</button>`;
+        if (r.correct === r.total) confetti();
+      } catch (e2) {
+        err.textContent = e2.message; qsub.disabled = false; qsub.textContent = '✅ Submit karo';
+      }
+      return;
+    }
+    if (event.target.closest('[data-quiz-done]')) { lastStats = null; await loadPopup(); return; }
     const chip = event.target.closest('.cd-chip');
     if (chip) {
       const ta = chip.closest('.cd-item').querySelector('textarea');
@@ -460,6 +515,7 @@
       <li>⏱️ <b>+1</b> bonus when you complete a task by its due date</li>
       <li>✍️ <b>+1</b> per task per day for an update with a clear remark</li>
       <li>⏰ <b>+2</b> for every day you mark attendance by 10:20 AM</li>
+      <li>🧠 <b>+2</b> for every correct answer in the daily training quiz (11 AM to 5 PM)</li>
       <li>🔥 Update your tasks every day to build your streak and unlock badges</li>
       <li>🥷 Finish work before the due date to earn the Deadline Ninja badge</li>
       <li>🏅 Climb the levels: 🥉 Bronze → 🥈 Silver (100) → 🥇 Gold (300) → 💎 Platinum (700 total points)</li>
@@ -626,7 +682,7 @@
           <textarea id="cdrInsText" maxlength="4000" placeholder="e.g. Accept this employee's reason and allow 2 days' relaxation. Or: Do not check late arrivals on Saturdays."></textarea>
           <button class="cd-btn" id="cdrInsSend" type="button">Send</button> <span id="cdrInsMsg" style="font-size:12px;color:#64748b"></span>
           <div id="cdrInsList"></div></div>
-        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: each task completed by the employee earns 1-10 by effort (+1 if done by the due date), +1 per task per day for an update, +2 per day in by 10:20 AM. The manager can change a task's points on the task. Duplicate tasks earn no points (the employee can raise a dispute from the popup). The week runs from Saturday 3 PM to the next Saturday 3 PM (winner announced at 3 PM); the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Work pts</th><th>Updates</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="8">Loading...</td></tr></tbody></table></div></div>
+        <div class="cdr-card"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px">🏆 Leaderboard <select id="cdrPeriod"><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option></select></h3><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">Points: each task completed by the employee earns 1-10 by effort (+1 if done by the due date), +1 per task per day for an update, +2 per day in by 10:20 AM, +2 for each correct answer in the daily training quiz. The manager can change a task's points on the task. Duplicate tasks earn no points (the employee can raise a dispute from the popup). The week runs from Saturday 3 PM to the next Saturday 3 PM (winner announced at 3 PM); the level grows with all points since 14 Dec 2026 (🥉 Bronze 0, 🥈 Silver 100, 🥇 Gold 300, 💎 Platinum 700).</div><div style="overflow:auto"><table class="cdr-tbl"><thead><tr><th>#</th><th>Employee</th><th>Points</th><th>Level</th><th>Work pts</th><th>Updates</th><th>Quiz</th><th>Completed</th><th>On time / days</th></tr></thead><tbody id="cdrBoard"><tr><td colspan="9">Loading...</td></tr></tbody></table></div></div>
         <div class="cdr-card"><h3>Claude's reports</h3><div id="cdrReports">Loading...</div></div>
         <div class="cdr-card"><h3>Employee check-ins</h3><div style="overflow:auto;max-height:60vh"><table class="cdr-tbl">
           <thead><tr><th>Date</th><th>Employee</th><th>Message</th><th>Employee's reply</th><th>Claude's verdict</th></tr></thead>
@@ -677,8 +733,8 @@
       if (per && !per.dataset.bound) { per.dataset.bound = '1'; per.onchange = () => loadReport(); }
       const b = await call('/leaderboard?period=' + encodeURIComponent(per ? per.value : 'week'));
       document.getElementById('cdrBoard').innerHTML = b.board.map((r, i) => `<tr><td>${i < 3 && r.points ? ['🥇', '🥈', '🥉'][i] : i + 1}</td><td><b>${esc(r.name)}</b></td>
-        <td><b>${r.points}</b></td><td>${r.level ? r.level.icon + ' ' + esc(r.level.name) : ''}</td><td>${r.work_points || 0}</td><td>${r.updates}</td><td>${r.completed}</td><td>${r.on_time_days}/${r.days}</td></tr>`).join('');
-    } catch (e) { document.getElementById('cdrBoard').innerHTML = `<tr><td colspan="8">${esc(e.message)}</td></tr>`; }
+        <td><b>${r.points}</b></td><td>${r.level ? r.level.icon + ' ' + esc(r.level.name) : ''}</td><td>${r.work_points || 0}</td><td>${r.updates}</td><td>${r.quiz_points || 0}</td><td>${r.completed}</td><td>${r.on_time_days}/${r.days}</td></tr>`).join('');
+    } catch (e) { document.getElementById('cdrBoard').innerHTML = `<tr><td colspan="9">${esc(e.message)}</td></tr>`; }
   }
 
   // Points of one task, shown in the task view; owner / manager can change them.

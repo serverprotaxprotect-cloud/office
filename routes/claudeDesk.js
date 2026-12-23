@@ -42,7 +42,7 @@ router.get('/my', authMiddleware, ready, async (req, res) => {
           ORDER BY created_at ASC LIMIT 10`,
         [req.user.organization_id, req.user.emp_id, today, new Date(Date.now() + 19800000).getUTCHours()]
       );
-      return res.json({ success: true, today, punched_in: true, punched_out: false, checkins: q.rows });
+      return res.json({ success: true, today, punched_in: true, punched_out: false, checkins: q.rows.map(hideQuizAnswers) });
     }
     const [r, p] = await Promise.all([
       db.query(
@@ -64,10 +64,61 @@ router.get('/my', authMiddleware, ready, async (req, res) => {
       today,
       punched_in: p.rows.some((x) => x.action === 'IN'),
       punched_out: p.rows.some((x) => x.action === 'OUT'),
-      checkins: r.rows,
+      checkins: r.rows.map(hideQuizAnswers),
     });
   } catch (err) {
     console.error('claude desk my:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ── Training quiz ─────────────────────────────────────────
+// payload.questions [{q, options[], answer (index), explain}] (old single payload.quiz still works).
+// The answers never go to the browser before the quiz is submitted; the server scores it.
+const QUIZ_POINTS = 2;
+function quizQuestions(pl) {
+  const list = Array.isArray(pl && pl.questions) ? pl.questions : (pl && pl.quiz && pl.quiz.q ? [pl.quiz] : []);
+  return list.filter((x) => x && x.q && Array.isArray(x.options) && x.options.length >= 2).slice(0, 6);
+}
+function hideQuizAnswers(row) {
+  if (row.kind !== 'training' || !row.payload) return row;
+  const pl = { ...row.payload };
+  const qs = quizQuestions(pl);
+  delete pl.quiz; delete pl.result;
+  pl.questions = qs.map((x) => ({ q: x.q, options: x.options }));
+  return { ...row, payload: pl };
+}
+
+// ── POST /api/claude-desk/my/:id/quiz ── employee submits the training quiz {answers: [option index, ...]}
+router.post('/my/:id/quiz', authMiddleware, ready, async (req, res) => {
+  try {
+    const r = await db.query(
+      `SELECT id, payload FROM claude_checkins
+        WHERE id=$1 AND organization_id=$2 AND emp_id=$3 AND kind='training' AND status='open'`,
+      [req.params.id, req.user.organization_id, req.user.emp_id]
+    );
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Quiz not found or already submitted.' });
+    const pl = r.rows[0].payload || {};
+    const qs = quizQuestions(pl);
+    const answers = Array.isArray(req.body?.answers) ? req.body.answers.map((a) => Number(a)) : [];
+    if (!qs.length || answers.length !== qs.length || answers.some((a, i) => !Number.isInteger(a) || a < 0 || a >= qs[i].options.length)) {
+      return res.status(400).json({ success: false, message: 'Please answer every question.' });
+    }
+    const review = qs.map((x, i) => ({ q: x.q, options: x.options, answer: Number(x.answer), picked: answers[i], correct: answers[i] === Number(x.answer), explain: x.explain || '' }));
+    const correct = review.filter((x) => x.correct).length;
+    const points = correct * QUIZ_POINTS;
+    const result = { answers, correct, total: qs.length, points, at: new Date().toISOString() };
+    const reason = `Quiz: ${correct}/${qs.length} correct (+${points} points)`;
+    const u = await db.query(
+      `UPDATE claude_checkins SET reason=$1, reason_at=NOW(), status='answered', updated_at=NOW(),
+              payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object('result', $2::jsonb)
+        WHERE id=$3 AND organization_id=$4 AND emp_id=$5 AND status='open' RETURNING id`,
+      [reason, JSON.stringify(result), req.params.id, req.user.organization_id, req.user.emp_id]
+    );
+    if (!u.rows.length) return res.status(409).json({ success: false, message: 'Quiz already submitted.' });
+    res.json({ success: true, correct, total: qs.length, points, review });
+  } catch (err) {
+    console.error('claude desk quiz:', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
@@ -80,6 +131,7 @@ router.post('/my/:id/reason', authMiddleware, ready, async (req, res) => {
     const r = await db.query(
       `UPDATE claude_checkins SET reason=$1, reason_at=NOW(), status='answered', updated_at=NOW()
         WHERE id=$2 AND organization_id=$3 AND emp_id=$4 AND status='open'
+          AND NOT (kind = 'training' AND (payload ? 'questions' OR payload ? 'quiz'))
         RETURNING id`,
       [reason, req.params.id, req.user.organization_id, req.user.emp_id]
     );
@@ -127,7 +179,7 @@ const toTs = (v) => (typeof v === 'number' ? new Date(v).toISOString() : v + 'T0
 async function pointsBetween(org, t0, t1) {
   const d0 = toTs(t0), d1 = toTs(t1);
   // Effort-based (Gupta, 16 Dec): each completed task earns 1-10 points by the kind of work
-  // (utils/workPoints.js), +1 if done by its due date; updates: 1 per task per day (creating
+  // (utils/workPoints.js), +1 if done by its due date; training quiz: 2 per correct answer; updates: 1 per task per day (creating
   // a task is not an update; a task that ends Cancelled earns nothing); +2 per day in by 10:20.
   const [base, done] = await Promise.all([
     db.query(
@@ -147,9 +199,15 @@ async function pointsBetween(org, t0, t1) {
                  FROM daily_attendance a, wk
                 WHERE ((a.date::date + time '12:00') AT TIME ZONE 'Asia/Kolkata') >= wk.d0
                   AND ((a.date::date + time '12:00') AT TIME ZONE 'Asia/Kolkata') < wk.d1 GROUP BY 1)
+       -- Training quiz (Gupta, 23 Dec): 2 points per correct answer, counted when submitted.
+       qz AS (SELECT c.emp_id, SUM(COALESCE((c.payload->'result'->>'points')::int, 0))::int AS n
+                FROM claude_checkins c, wk
+               WHERE c.kind = 'training' AND c.payload ? 'result'
+                 AND c.reason_at >= wk.d0 AND c.reason_at < wk.d1 GROUP BY 1)
        SELECT emp.emp_id, emp.name, COALESCE(upd.n,0) AS updates,
-              COALESCE(att.on_time_days,0) AS on_time_days, COALESCE(att.days,0) AS days
-         FROM emp LEFT JOIN upd USING (emp_id) LEFT JOIN att USING (emp_id)`, [ONTIME, d0, d1]),
+              COALESCE(att.on_time_days,0) AS on_time_days, COALESCE(att.days,0) AS days,
+              COALESCE(qz.n,0) AS quiz_points
+         FROM emp LEFT JOIN upd USING (emp_id) LEFT JOIN att USING (emp_id) LEFT JOIN qz USING (emp_id)`, [ONTIME, d0, d1]),
     // only tasks the assignee completed themselves (bulk completions by admin/Claude don't count)
     db.query(
       `WITH wk AS (SELECT $1::timestamptz AS d0, $2::timestamptz AS d1)
@@ -174,7 +232,7 @@ async function pointsBetween(org, t0, t1) {
   }
   return base.rows.map((r) => {
     const e = per.get(r.emp_id) || { completed: 0, completed_on_time: 0, work_points: 0 };
-    return { ...r, ...e, points: r.updates + e.work_points + 2 * r.on_time_days };
+    return { ...r, ...e, points: r.updates + e.work_points + 2 * r.on_time_days + (r.quiz_points || 0) };
   }).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
 }
 
