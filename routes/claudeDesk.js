@@ -135,7 +135,13 @@ router.post('/my/:id/reason', authMiddleware, ready, async (req, res) => {
         RETURNING id`,
       [reason, req.params.id, req.user.organization_id, req.user.emp_id]
     );
-    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Check-in not found or already answered.' });
+    if (!r.rows.length) {
+      // An old page (loaded before the quiz) sends a plain answer for a quiz: ask for a refresh.
+      const q = await db.query(`SELECT 1 FROM claude_checkins WHERE id=$1 AND organization_id=$2 AND emp_id=$3 AND status='open' AND kind='training'`,
+        [req.params.id, req.user.organization_id, req.user.emp_id]).catch(() => ({ rows: [] }));
+      if (q.rows.length) return res.status(409).json({ success: false, message: 'This update now has a quiz. Please refresh the page (press F5) to take it.' });
+      return res.status(404).json({ success: false, message: 'Check-in not found or already answered.' });
+    }
     res.json({ success: true });
   } catch (err) {
     console.error('claude desk reason:', err.message);
