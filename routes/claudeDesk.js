@@ -198,7 +198,7 @@ async function pointsBetween(org, t0, t1) {
                       COUNT(*)::int AS days
                  FROM daily_attendance a, wk
                 WHERE ((a.date::date + time '12:00') AT TIME ZONE 'Asia/Kolkata') >= wk.d0
-                  AND ((a.date::date + time '12:00') AT TIME ZONE 'Asia/Kolkata') < wk.d1 GROUP BY 1)
+                  AND ((a.date::date + time '12:00') AT TIME ZONE 'Asia/Kolkata') < wk.d1 GROUP BY 1),
        -- Training quiz (Gupta, 23 Dec): 2 points per correct answer, counted when submitted.
        qz AS (SELECT c.emp_id, SUM(COALESCE((c.payload->'result'->>'points')::int, 0))::int AS n
                 FROM claude_checkins c, wk
